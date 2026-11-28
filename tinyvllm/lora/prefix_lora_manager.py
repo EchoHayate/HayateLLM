@@ -270,6 +270,7 @@ class QKVLoRASlotPool(nn.Module):
         x: torch.Tensor,
         base_qkv: torch.Tensor,
         slot_ids: torch.Tensor,
+        parent_slot_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         orig_out_shape = base_qkv.shape
         x_flat = x.reshape(-1, self.hidden_size)
@@ -287,6 +288,16 @@ class QKVLoRASlotPool(nn.Module):
         av_sel = torch.index_select(self.lora_a_v, 0, slot_long)
         bv_sel = torch.index_select(self.lora_b_v, 0, slot_long)
         dv = torch.bmm(bv_sel, torch.bmm(av_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
+
+        if parent_slot_ids is not None:
+            pslot_long = parent_slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
+            paq_sel = torch.index_select(self.lora_a_q, 0, pslot_long)
+            pbq_sel = torch.index_select(self.lora_b_q, 0, pslot_long)
+            dq = dq + torch.bmm(pbq_sel, torch.bmm(paq_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
+
+            pav_sel = torch.index_select(self.lora_a_v, 0, pslot_long)
+            pbv_sel = torch.index_select(self.lora_b_v, 0, pslot_long)
+            dv = dv + torch.bmm(pbv_sel, torch.bmm(pav_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
 
         v_offset = self.q_shard_size + self.kv_shard_size
         out_q = out_flat[:, :self.q_shard_size] + dq
@@ -367,6 +378,7 @@ class LinearLoRASlotPool(nn.Module):
         x: torch.Tensor,
         base_out: torch.Tensor,
         slot_ids: torch.Tensor,
+        parent_slot_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         orig_out_shape = base_out.shape
         x_flat = x.reshape(-1, self.in_features)
@@ -379,6 +391,13 @@ class LinearLoRASlotPool(nn.Module):
         a_sel = torch.index_select(self.lora_a, 0, slot_long)
         b_sel = torch.index_select(self.lora_b, 0, slot_long)
         delta = torch.bmm(b_sel, torch.bmm(a_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
+
+        if parent_slot_ids is not None:
+            pslot_long = parent_slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
+            pa_sel = torch.index_select(self.lora_a, 0, pslot_long)
+            pb_sel = torch.index_select(self.lora_b, 0, pslot_long)
+            delta = delta + torch.bmm(pb_sel, torch.bmm(pa_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
+
         return (out_flat + delta).reshape(orig_out_shape)
 
 

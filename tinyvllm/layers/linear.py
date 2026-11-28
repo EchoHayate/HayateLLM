@@ -910,9 +910,10 @@ class QKVParallelLinear(ColumnParallelLinear):                      #针对atten
         out = super().forward(x)
         pool = getattr(self, "qkv_lora_pool", None)
         if pool is not None:
-            slot_ids = get_context().lora_token_slot_ids
+            ctx = get_context()
+            slot_ids = ctx.lora_token_slot_ids
             if slot_ids is not None:
-                return pool.apply(x, out, slot_ids)
+                return pool.apply(x, out, slot_ids, parent_slot_ids=ctx.lora_parent_token_slot_ids)
         return out
 
 #行切分最后需要all_reduce  tp_dim = 1
@@ -1084,9 +1085,10 @@ class RowParallelLinear(LinearBase):
         y = self._local_output(x, bias)
         mlp_pool = getattr(self, "mlp_lora_pool", None)
         if mlp_pool is not None:
-            slot_ids = get_context().lora_token_slot_ids
+            ctx = get_context()
+            slot_ids = ctx.lora_token_slot_ids
             if slot_ids is not None:
-                y = mlp_pool.apply(x, y, slot_ids)
+                y = mlp_pool.apply(x, y, slot_ids, parent_slot_ids=ctx.lora_parent_token_slot_ids)
         if self.tp_size > 1:
             profile_collective(
                 "row_parallel_all_reduce",

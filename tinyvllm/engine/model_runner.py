@@ -10193,11 +10193,16 @@ class ModelRunner:
         
         # 将准备好的数据传输到GPU上
         lora_slot_tensor = None
+        lora_parent_slot_tensor = None
         if getattr(self.config, "prefix_lora_max_slots", 0) > 0:
             lora_token_slots = []
+            lora_parent_slots = []
             for seq, c_start, c_end in zip(seqs, prefill_chunk_starts, prefill_chunk_ends):
-                lora_token_slots.extend([int(getattr(seq, "lora_slot_id", 0))] * (c_end - c_start))
+                span_len = c_end - c_start
+                lora_token_slots.extend([int(getattr(seq, "lora_slot_id", 0))] * span_len)
+                lora_parent_slots.extend([int(getattr(seq, "lora_parent_slot_id", 0))] * span_len)
             lora_slot_tensor = self._list_to_cuda(lora_token_slots, "lora_token_slot_ids", torch.int64)
+            lora_parent_slot_tensor = self._list_to_cuda(lora_parent_slots, "lora_parent_token_slot_ids", torch.int64)
         input_ids = self._list_to_cuda(input_ids, "input_ids", torch.int64)
         positions = self._list_to_cuda(positions, "positions", torch.int64)
         cu_seqlens_q = self._list_to_cuda(cu_seqlens_q, "cu_seqlens_q", torch.int32)
@@ -10248,7 +10253,8 @@ class ModelRunner:
                     prefill_attention_reference_lens=tuple(
                         prefill_attention_reference_lens
                     ),
-                    lora_token_slot_ids=lora_slot_tensor)
+                    lora_token_slot_ids=lora_slot_tensor,
+                    lora_parent_token_slot_ids=lora_parent_slot_tensor)
         return input_ids, positions
 
     def prepare_mixed(self, seqs: list[Sequence]):
@@ -10302,12 +10308,16 @@ class ModelRunner:
             block_tables = self.prepare_block_tables(seqs)
 
         mixed_lora_tensor = None
+        mixed_parent_lora_tensor = None
         if getattr(self.config, "prefix_lora_max_slots", 0) > 0:
             mixed_lora_slots = []
+            mixed_parent_slots = []
             for seq_idx, seq in enumerate(seqs):
                 q_count = cu_seqlens_q[seq_idx + 1] - cu_seqlens_q[seq_idx]
                 mixed_lora_slots.extend([int(getattr(seq, "lora_slot_id", 0))] * q_count)
+                mixed_parent_slots.extend([int(getattr(seq, "lora_parent_slot_id", 0))] * q_count)
             mixed_lora_tensor = self._list_to_cuda(mixed_lora_slots, "lora_token_slot_ids", torch.int64)
+            mixed_parent_lora_tensor = self._list_to_cuda(mixed_parent_slots, "lora_parent_token_slot_ids", torch.int64)
         input_ids = self._list_to_cuda(input_ids, "input_ids", torch.int64)
         positions = self._list_to_cuda(positions, "positions", torch.int64)
         cu_seqlens_q = self._list_to_cuda(cu_seqlens_q, "cu_seqlens_q", torch.int32)
@@ -10316,7 +10326,8 @@ class ModelRunner:
         logits_indices = self._list_to_cuda(logits_indices, "logits_indices", torch.int64)
         set_context(True, cu_seqlens_q, cu_seqlens_k, max_seqlen_q, max_seqlen_k,
                     slot_mapping, None, block_tables, logits_indices,
-                    lora_token_slot_ids=mixed_lora_tensor)
+                    lora_token_slot_ids=mixed_lora_tensor,
+                    lora_parent_token_slot_ids=mixed_parent_lora_tensor)
         return input_ids, positions
 
 
@@ -10416,9 +10427,12 @@ class ModelRunner:
             ]
 
         decode_lora_tensor = None
+        decode_parent_lora_tensor = None
         if getattr(self.config, "prefix_lora_max_slots", 0) > 0:
             decode_lora_slots = [int(getattr(seq, "lora_slot_id", 0)) for seq in seqs]
+            decode_parent_slots = [int(getattr(seq, "lora_parent_slot_id", 0)) for seq in seqs]
             decode_lora_tensor = self._list_to_cuda(decode_lora_slots, "lora_token_slot_ids", torch.int64)
+            decode_parent_lora_tensor = self._list_to_cuda(decode_parent_slots, "lora_parent_token_slot_ids", torch.int64)
         input_ids = self._list_to_cuda(input_ids, "input_ids", torch.int64)
         positions = self._list_to_cuda(positions, "positions", torch.int64)
         slot_mapping = self._list_to_cuda(slot_mapping, "slot_mapping", torch.int32)
@@ -10485,7 +10499,8 @@ class ModelRunner:
                     kv_offload_logical_block_tables=logical_block_table_rows,
                     kv_offload_context_lens=context_lens_host,
                     kv_offload_write_blocks=[int(block) for block in decode_write_blocks],
-                    lora_token_slot_ids=decode_lora_tensor)
+                    lora_token_slot_ids=decode_lora_tensor,
+                    lora_parent_token_slot_ids=decode_parent_lora_tensor)
         return input_ids, positions
 
     # 生成 temperatures列表，并传到GPU上
@@ -13114,6 +13129,8 @@ class ModelRunner:
                 ] = context.block_tables
                 if "lora_token_slot_ids" in graph_vars and context.lora_token_slot_ids is not None:
                     graph_vars["lora_token_slot_ids"][:bs] = context.lora_token_slot_ids
+                if "lora_parent_token_slot_ids" in graph_vars and context.lora_parent_token_slot_ids is not None:
+                    graph_vars["lora_parent_token_slot_ids"][:bs] = context.lora_parent_token_slot_ids
             try:
                 graph.replay()
             finally:
@@ -13593,6 +13610,9 @@ class ModelRunner:
         lora_token_slot_ids = (
             torch.zeros(max_bs, dtype=torch.int64) if use_prefix_lora_graph else None
         )
+        lora_parent_token_slot_ids = (
+            torch.zeros(max_bs, dtype=torch.int64) if use_prefix_lora_graph else None
+        )
         if config.multi_sequence_cuda_graphs:
             self.graph_bs = [1]
         else:
@@ -13609,6 +13629,7 @@ class ModelRunner:
                 context_lens=context_lens[:bs],
                 block_tables=block_tables[:bs, :],
                 lora_token_slot_ids=(lora_token_slot_ids[:bs] if lora_token_slot_ids is not None else None),
+                lora_parent_token_slot_ids=(lora_parent_token_slot_ids[:bs] if lora_parent_token_slot_ids is not None else None),
             )
             outputs[:bs] = self.model(input_ids[:bs], positions[:bs])       # warm up
             with torch.cuda.graph(graph, self.graph_pool):                  # 开始 capture
@@ -13629,6 +13650,8 @@ class ModelRunner:
         )
         if lora_token_slot_ids is not None:
             self.graph_vars["lora_token_slot_ids"] = lora_token_slot_ids
+        if lora_parent_token_slot_ids is not None:
+            self.graph_vars["lora_parent_token_slot_ids"] = lora_parent_token_slot_ids
         self._ordinary_graph_generation += 1
         self._capture_graph_resident_greedy_tail()
         self._capture_exact_greedy_decode_burst()

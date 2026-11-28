@@ -1,3 +1,7 @@
+from tinyvllm.lora.hierarchical_cache import (
+    HierarchicalCacheEntry,
+    HierarchicalParametricCacheManager,
+)
 from tinyvllm.lora.prefix_lora_manager import (
     LinearLoRASlotPool,
     PrefixLoRARegistry,
@@ -9,6 +13,8 @@ from tinyvllm.lora.prefix_lora_manager import (
 )
 
 __all__ = [
+    "HierarchicalCacheEntry",
+    "HierarchicalParametricCacheManager",
     "LinearLoRASlotPool",
     "PrefixLoRARegistry",
     "QKVLoRASlotPool",

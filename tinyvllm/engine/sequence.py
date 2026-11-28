@@ -116,6 +116,10 @@ class Sequence:
         if isinstance(lora_slot, bool) or not isinstance(lora_slot, int) or lora_slot < 0:
             raise ValueError("lora_slot_id must be a non-negative integer")
         self.lora_slot_id = lora_slot
+        parent_slot = getattr(sampling_params, "lora_parent_slot_id", 0)
+        if isinstance(parent_slot, bool) or not isinstance(parent_slot, int) or parent_slot < 0:
+            raise ValueError("lora_parent_slot_id must be a non-negative integer")
+        self.lora_parent_slot_id = parent_slot
 
 
     def __len__(self):                                  # 声明 __len__ 函数, 使得可以调用 len(Sequence) 返回长度
@@ -193,8 +197,12 @@ class Sequence:
             self.seq_id, self.hybrid_state_slot_id, self.hybrid_state_generation,
             self.temperature, self.max_tokens, self.block_table.revision,
         )
-        if getattr(self, "lora_slot_id", 0) > 0:
-            return (*base_tuple, self.lora_slot_id, tail_item)
+        parent_s = getattr(self, "lora_parent_slot_id", 0)
+        child_s = getattr(self, "lora_slot_id", 0)
+        if parent_s > 0:
+            return (*base_tuple, (child_s, parent_s), tail_item)
+        if child_s > 0:
+            return (*base_tuple, child_s, tail_item)
         return (*base_tuple, tail_item)
     
     # 由于是多卡，涉及通信接收，需要对序列化的 Sequence 进行解析，该函数和 getstate函数一一对应
@@ -228,6 +236,7 @@ class Sequence:
         self.temperature = 0.0
         self.max_tokens = 0
         self.lora_slot_id = 0
+        self.lora_parent_slot_id = 0
         self.num_cached_tokens = num_cached_blocks * self.block_size
         if len(state) >= 9:
             (self.num_computed_tokens, self.prefill_chunk_start,
@@ -268,9 +277,16 @@ class Sequence:
             self.max_tokens = max_tokens
         if len(state) >= 18:
             lora_slot = state[16]
-            if isinstance(lora_slot, bool) or not isinstance(lora_slot, int) or lora_slot < 0:
-                raise ValueError("lora_slot_id must be a non-negative integer")
-            self.lora_slot_id = lora_slot
+            if isinstance(lora_slot, tuple) and len(lora_slot) == 2:
+                c_slot, p_slot = lora_slot
+                if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in (c_slot, p_slot)):
+                    raise ValueError("lora slot tuple must contain non-negative integers")
+                self.lora_slot_id = c_slot
+                self.lora_parent_slot_id = p_slot
+            else:
+                if isinstance(lora_slot, bool) or not isinstance(lora_slot, int) or lora_slot < 0:
+                    raise ValueError("lora_slot_id must be a non-negative integer")
+                self.lora_slot_id = lora_slot
         if self.num_completion_tokens == 0:
             self.token_ids = state[-1]
         else:

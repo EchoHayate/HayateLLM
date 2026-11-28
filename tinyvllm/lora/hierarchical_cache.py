@@ -1,0 +1,335 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import hashlib
+import io
+import os
+from pathlib import Path
+import time
+from typing import Sequence
+
+import torch
+from torch import nn
+
+from tinyvllm.lora.prefix_lora_manager import (
+    clear_tinyvllm_lora_slot,
+    load_hf_lora_into_tinyvllm_slot,
+)
+
+
+def _sha256_bytes(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+@dataclass
+class HierarchicalCacheEntry:
+    key: str
+    long_prefix: tuple[int, ...]
+    short_prefix: tuple[int, ...]
+    alpha: float
+    rank: int
+    promote_threshold: int
+    parent_key: str | None = None
+    hit_count: int = 0
+    last_access_tick: int = 0
+    l0_slot_id: int = 0
+    l2_tensors: dict[str, torch.Tensor] | None = field(default=None, repr=False)
+    l3_path: Path | None = None
+    l3_sha256: str | None = None
+
+
+class HierarchicalParametricCacheManager:
+    """Four-tier (L0 GPU <-> L1 Paged KV <-> L2 Pinned DRAM <-> L3 Disk) & tree-composable LoRA cache."""
+
+    def __init__(
+        self,
+        max_gpu_slots: int,
+        *,
+        max_l2_entries: int = 16,
+        l3_cache_dir: str | Path | None = None,
+        pin_host_memory: bool = True,
+    ):
+        if max_gpu_slots <= 0 or max_l2_entries <= 0:
+            raise ValueError("max_gpu_slots and max_l2_entries must be positive integers")
+        self.max_gpu_slots = int(max_gpu_slots)
+        self.max_l2_entries = int(max_l2_entries)
+        self.l3_cache_dir = Path(l3_cache_dir).resolve() if l3_cache_dir is not None else None
+        if self.l3_cache_dir is not None:
+            self.l3_cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.pin_host_memory = bool(pin_host_memory and torch.cuda.is_available())
+        self._h2d_stream = torch.cuda.Stream() if torch.cuda.is_available() else None
+
+        self._entries: dict[str, HierarchicalCacheEntry] = {}
+        self._l0_slot_to_key: dict[int, str] = {}
+        self._l2_lru_keys: list[str] = []
+        self._tick: int = 0
+
+        self._stats = {
+            "l1_kv_passthru_hits": 0,
+            "l0_direct_hits": 0,
+            "l1_to_l0_promotions": 0,
+            "l2_to_l0_swaps": 0,
+            "l0_to_l2_evictions": 0,
+            "l2_to_l3_demotions": 0,
+            "l3_to_l2_reloads": 0,
+            "last_h2d_swap_ms": 0.0,
+            "Swap_ms_history": [],
+        }
+
+    def _next_tick(self) -> int:
+        self._tick += 1
+        return self._tick
+
+    def _prepare_l2_tensors(self, adapter_tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        packed: dict[str, torch.Tensor] = {}
+        for k, t in adapter_tensors.items():
+            cpu_bf16 = t.detach().to(device="cpu", dtype=torch.bfloat16).contiguous()
+            if self.pin_host_memory:
+                cpu_bf16 = cpu_bf16.pin_memory()
+            packed[k] = cpu_bf16
+        return packed
+
+    def _spill_l2_to_l3(self, entry: HierarchicalCacheEntry) -> None:
+        if entry.l2_tensors is None:
+            return
+        if self.l3_cache_dir is None:
+            return
+        if entry.l3_path is None or not entry.l3_path.exists():
+            buf = io.BytesIO()
+            plain_cpu = {k: v.detach().cpu() for k, v in entry.l2_tensors.items()}
+            torch.save({"adapter": plain_cpu, "alpha": entry.alpha, "rank": entry.rank}, buf)
+            raw = buf.getvalue()
+            target = self.l3_cache_dir / f"{entry.key}.l3.pt"
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as st:
+                os.fchmod(st.fileno(), 0o600)
+                st.write(raw)
+                st.flush()
+                os.fsync(st.fileno())
+            entry.l3_path = target
+            entry.l3_sha256 = _sha256_bytes(raw)
+        entry.l2_tensors = None
+        if entry.key in self._l2_lru_keys:
+            self._l2_lru_keys.remove(entry.key)
+        self._stats["l2_to_l3_demotions"] += 1
+
+    def _enforce_l2_budget(self, protected_keys: set[str] | None = None) -> None:
+        protected = protected_keys or set()
+        while len(self._l2_lru_keys) > self.max_l2_entries:
+            victim_key = next((k for k in self._l2_lru_keys if k not in protected), None)
+            if victim_key is None:
+                break
+            victim = self._entries[victim_key]
+            if victim.l0_slot_id > 0 and self.l3_cache_dir is None:
+                break
+            self._spill_l2_to_l3(victim)
+
+    def _touch_l2(self, key: str, protected_keys: set[str] | None = None) -> None:
+        if key in self._l2_lru_keys:
+            self._l2_lru_keys.remove(key)
+        self._l2_lru_keys.append(key)
+        self._enforce_l2_budget(protected_keys)
+
+    def _ensure_in_l2(self, entry: HierarchicalCacheEntry, protected_keys: set[str] | None = None) -> None:
+        if entry.l2_tensors is not None:
+            self._touch_l2(entry.key, protected_keys)
+            return
+        if entry.l3_path is None or not entry.l3_path.exists():
+            raise RuntimeError(f"Entry {entry.key} missing from both L2 and L3")
+        raw = entry.l3_path.read_bytes()
+        if _sha256_bytes(raw) != entry.l3_sha256:
+            raise ValueError(f"L3 disk checksum mismatch for {entry.key}")
+        loaded = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
+        entry.l2_tensors = self._prepare_l2_tensors(loaded["adapter"])
+        self._stats["l3_to_l2_reloads"] += 1
+        self._touch_l2(entry.key, protected_keys)
+
+    def register_entry(
+        self,
+        key: str,
+        adapter_tensors: dict[str, torch.Tensor],
+        *,
+        long_prefix_ids: Sequence[int],
+        short_prefix_ids: Sequence[int] = (),
+        parent_key: str | None = None,
+        alpha: float = 16.0,
+        rank: int = 8,
+        promote_threshold: int = 2,
+    ) -> HierarchicalCacheEntry:
+        if not key or not isinstance(key, str):
+            raise ValueError("key must be a non-empty string")
+        if parent_key is not None and parent_key not in self._entries:
+            raise ValueError(f"Unknown parent_key {parent_key!r}; register parent first")
+        long_tup = tuple(int(x) for x in long_prefix_ids)
+        short_tup = tuple(int(x) for x in short_prefix_ids)
+        if not long_tup or len(long_tup) <= len(short_tup):
+            raise ValueError("long_prefix_ids must be non-empty and strictly longer than short_prefix_ids")
+
+        entry = HierarchicalCacheEntry(
+            key=key,
+            long_prefix=long_tup,
+            short_prefix=short_tup,
+            alpha=float(alpha),
+            rank=int(rank),
+            promote_threshold=max(1, int(promote_threshold)),
+            parent_key=parent_key,
+            l2_tensors=self._prepare_l2_tensors(adapter_tensors),
+        )
+        self._entries[key] = entry
+        self._touch_l2(key)
+        return entry
+
+    def entry_tier(self, key: str) -> str:
+        entry = self._entries[key]
+        if entry.l0_slot_id > 0:
+            return "L0_GPU"
+        if entry.l2_tensors is not None:
+            return "L2_PINNED_DRAM"
+        if entry.l3_path is not None and entry.l3_path.exists():
+            return "L3_DISK"
+        return "UNMATERIALIZED"
+
+    def _allocate_or_evict_l0_slot(self, model: nn.Module, pinned_slots: set[int]) -> int:
+        for slot_id in range(1, self.max_gpu_slots + 1):
+            if slot_id not in self._l0_slot_to_key:
+                return slot_id
+        candidates = [
+            (self._entries[k].last_access_tick, sl_id, k)
+            for sl_id, k in self._l0_slot_to_key.items()
+            if sl_id not in pinned_slots
+        ]
+        if not candidates:
+            raise RuntimeError("All L0 GPU LoRA slots are pinned by active hierarchy")
+        candidates.sort(key=lambda item: item[0])
+        _oldest_tick, victim_slot, victim_key = candidates[0]
+        victim_entry = self._entries[victim_key]
+        victim_entry.l0_slot_id = 0
+        self._l0_slot_to_key.pop(victim_slot, None)
+        clear_tinyvllm_lora_slot(model, victim_slot)
+        self._stats["l0_to_l2_evictions"] += 1
+        return victim_slot
+
+    def _materialize_in_l0(
+        self,
+        model: nn.Module,
+        entry: HierarchicalCacheEntry,
+        *,
+        pinned_slots: set[int],
+        protected_keys: set[str],
+    ) -> tuple[int, bool]:
+        entry.last_access_tick = self._next_tick()
+        if entry.l0_slot_id > 0:
+            return entry.l0_slot_id, False
+
+        was_l2_or_l3 = entry.hit_count > entry.promote_threshold
+        self._ensure_in_l2(entry, protected_keys=protected_keys)
+        slot_id = self._allocate_or_evict_l0_slot(model, pinned_slots)
+
+        t0 = time.perf_counter_ns()
+        if self._h2d_stream is not None and torch.cuda.is_available():
+            with torch.cuda.stream(self._h2d_stream):
+                load_hf_lora_into_tinyvllm_slot(
+                    model,
+                    slot_id,
+                    entry.l2_tensors,
+                    alpha=entry.alpha,
+                    rank=entry.rank,
+                )
+            torch.cuda.current_stream().wait_stream(self._h2d_stream)
+            self._h2d_stream.synchronize()
+        else:
+            load_hf_lora_into_tinyvllm_slot(
+                model,
+                slot_id,
+                entry.l2_tensors,
+                alpha=entry.alpha,
+                rank=entry.rank,
+            )
+        swap_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+        self._stats["last_h2d_swap_ms"] = round(swap_ms, 4)
+        self._stats["Swap_ms_history"].append(round(swap_ms, 4))
+
+        entry.l0_slot_id = slot_id
+        self._l0_slot_to_key[slot_id] = entry.key
+        if was_l2_or_l3:
+            self._stats["l2_to_l0_swaps"] += 1
+        else:
+            self._stats["l1_to_l0_promotions"] += 1
+        return slot_id, True
+
+    def route_prompt(self, model: nn.Module, prompt_token_ids: Sequence[int]) -> dict:
+        p_list = [int(x) for x in prompt_token_ids]
+        p_len = len(p_list)
+        ordered = sorted(self._entries.values(), key=lambda e: len(e.long_prefix), reverse=True)
+
+        matched: HierarchicalCacheEntry | None = None
+        for cand in ordered:
+            c_len = len(cand.long_prefix)
+            if p_len > c_len and tuple(p_list[:c_len]) == cand.long_prefix:
+                matched = cand
+                break
+
+        if matched is None:
+            return {
+                "matched_key": None,
+                "served_tier": "L1_PAGED_KV",
+                "rewritten_ids": p_list,
+                "lora_slot_id": 0,
+                "lora_parent_slot_id": 0,
+                "h2d_swap_ms": 0.0,
+            }
+
+        matched.hit_count += 1
+        if matched.l0_slot_id == 0 and matched.hit_count < matched.promote_threshold:
+            self._stats["l1_kv_passthru_hits"] += 1
+            return {
+                "matched_key": matched.key,
+                "served_tier": "L1_PAGED_KV",
+                "rewritten_ids": p_list,
+                "lora_slot_id": 0,
+                "lora_parent_slot_id": 0,
+                "h2d_swap_ms": 0.0,
+            }
+
+        was_already_l0 = matched.l0_slot_id > 0
+        pinned_slots: set[int] = set()
+        protected_keys = {matched.key}
+        parent_slot = 0
+        if matched.parent_key is not None:
+            protected_keys.add(matched.parent_key)
+            parent_entry = self._entries[matched.parent_key]
+            parent_entry.hit_count = max(parent_entry.hit_count, parent_entry.promote_threshold)
+            parent_slot, _ = self._materialize_in_l0(
+                model, parent_entry, pinned_slots=pinned_slots, protected_keys=protected_keys
+            )
+            pinned_slots.add(parent_slot)
+
+        child_slot, swapped = self._materialize_in_l0(
+            model, matched, pinned_slots=pinned_slots, protected_keys=protected_keys
+        )
+        if was_already_l0 and not swapped:
+            self._stats["l0_direct_hits"] += 1
+            tier_tag = "L0_GPU_HIT"
+        else:
+            tier_tag = "L0_GPU_PROMOTED"
+
+        rewritten = list(matched.short_prefix) + p_list[len(matched.long_prefix) :]
+        return {
+            "matched_key": matched.key,
+            "served_tier": tier_tag,
+            "rewritten_ids": rewritten,
+            "lora_slot_id": child_slot,
+            "lora_parent_slot_id": parent_slot,
+            "h2d_swap_ms": self._stats["last_h2d_swap_ms"] if swapped else 0.0,
+        }
+
+    def stats(self) -> dict:
+        out = dict(self._stats)
+        hist = out.pop("Swap_ms_history", [])
+        out["swap_count"] = len(hist)
+        out["median_h2d_swap_ms"] = (
+            sorted(hist)[len(hist) // 2] if hist else 0.0
+        )
+        out["l0_active_keys"] = {sl: k for sl, k in sorted(self._l0_slot_to_key.items())}
+        out["tiers"] = {k: self.entry_tier(k) for k in sorted(self._entries)}
+        return out

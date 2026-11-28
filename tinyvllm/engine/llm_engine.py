@@ -563,6 +563,7 @@ class LLMEngine:
         self.prefix_lora_registry = PrefixLoRARegistry(
             int(getattr(config, "prefix_lora_max_slots", 0))
         )
+        self.hierarchical_parametric_cache = None
         atexit.register(self.exit)
         self._exit_handler_registered = True
 
@@ -3851,9 +3852,22 @@ class LLMEngine:
     ):
         if isinstance(prompt, str):
             prompt = self.tokenizer.encode(prompt)
+        hier_mgr = getattr(self, "hierarchical_parametric_cache", None)
         registry = getattr(self, "prefix_lora_registry", None)
-        if registry is not None and registry.max_slots > 0:
-            explicit_slot = int(getattr(sampling_params, "lora_slot_id", 0))
+        explicit_slot = int(getattr(sampling_params, "lora_slot_id", 0))
+        explicit_parent = int(getattr(sampling_params, "lora_parent_slot_id", 0))
+        if hier_mgr is not None and explicit_slot == 0 and explicit_parent == 0:
+            route_res = hier_mgr.route_prompt(self.model_runner.model, list(prompt))
+            prompt = route_res["rewritten_ids"]
+            if route_res["lora_slot_id"] > 0 or route_res["lora_parent_slot_id"] > 0:
+                sampling_params = SamplingParams(
+                    temperature=sampling_params.temperature,
+                    max_tokens=sampling_params.max_tokens,
+                    ignore_eos=sampling_params.ignore_eos,
+                    lora_slot_id=int(route_res["lora_slot_id"]),
+                    lora_parent_slot_id=int(route_res["lora_parent_slot_id"]),
+                )
+        elif registry is not None and registry.max_slots > 0:
             rewritten_prompt, resolved_slot = registry.match_and_rewrite(
                 list(prompt), explicit_slot_id=explicit_slot
             )
@@ -3864,6 +3878,7 @@ class LLMEngine:
                     max_tokens=sampling_params.max_tokens,
                     ignore_eos=sampling_params.ignore_eos,
                     lora_slot_id=resolved_slot,
+                    lora_parent_slot_id=explicit_parent,
                 )
         seq = Sequence(prompt, sampling_params)
         runtime = getattr(
@@ -3965,6 +3980,26 @@ class LLMEngine:
     def clear_promoted_prefix_lora(self, slot_id: int) -> None:
         self.prefix_lora_registry.unregister_slot(slot_id)
         clear_tinyvllm_lora_slot(self.model_runner.model, slot_id)
+
+    def enable_hierarchical_parametric_cache(
+        self,
+        *,
+        max_l2_entries: int = 16,
+        l3_cache_dir: str | None = None,
+        pin_host_memory: bool = True,
+    ):
+        from tinyvllm.lora import HierarchicalParametricCacheManager
+
+        max_slots = int(getattr(self.model_runner.config, "prefix_lora_max_slots", 0))
+        if max_slots <= 0:
+            raise ValueError("prefix_lora_max_slots must be > 0 to enable hierarchical parametric cache")
+        self.hierarchical_parametric_cache = HierarchicalParametricCacheManager(
+            max_gpu_slots=max_slots,
+            max_l2_entries=max_l2_entries,
+            l3_cache_dir=l3_cache_dir,
+            pin_host_memory=pin_host_memory,
+        )
+        return self.hierarchical_parametric_cache
 
     def flush_pending_hybrid_state_releases(self, *, timeout_s):
         drain_releases = getattr(
