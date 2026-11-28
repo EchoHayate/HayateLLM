@@ -1,0 +1,146 @@
+{
+  "elapsed_seconds": 485.08,
+  "episodic_24turn_override_16questions": {
+    "bare_base_0_history": {
+      "passed_count": 0,
+      "passed_ids": [],
+      "rate": 0.0,
+      "total": 16
+    },
+    "l0_parametric_session_lora_0_history": {
+      "passed_count": 6,
+      "passed_ids": [
+        "EP_Q09",
+        "EP_Q10",
+        "EP_Q11",
+        "EP_Q12",
+        "EP_Q13",
+        "EP_Q15"
+      ],
+      "rate": 0.375,
+      "total": 16
+    },
+    "l1_full_24turn_kv": {
+      "passed_count": 16,
+      "passed_ids": [
+        "EP_Q01",
+        "EP_Q02",
+        "EP_Q03",
+        "EP_Q04",
+        "EP_Q05",
+        "EP_Q06",
+        "EP_Q07",
+        "EP_Q08",
+        "EP_Q09",
+        "EP_Q10",
+        "EP_Q11",
+        "EP_Q12",
+        "EP_Q13",
+        "EP_Q14",
+        "EP_Q15",
+        "EP_Q16"
+      ],
+      "rate": 1.0,
+      "total": 16
+    }
+  },
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "hierarchical_tree_root_plus_child_8tasks": {
+    "bare_base": {
+      "passed_count": 1,
+      "passed_ids": [
+        "TREE_GB_02"
+      ],
+      "rate": 0.125,
+      "total": 8
+    },
+    "child_slot_only": {
+      "passed_count": 1,
+      "passed_ids": [
+        "TREE_GB_02"
+      ],
+      "rate": 0.125,
+      "total": 8
+    },
+    "composed_root_plus_child_slots": {
+      "passed_count": 3,
+      "passed_ids": [
+        "TREE_GB_01",
+        "TREE_GB_03",
+        "TREE_GB_04"
+      ],
+      "rate": 0.375,
+      "total": 8
+    },
+    "l1_full_root_plus_child_kv": {
+      "passed_count": 8,
+      "passed_ids": [
+        "TREE_QA_01",
+        "TREE_QA_02",
+        "TREE_QA_03",
+        "TREE_QA_04",
+        "TREE_GB_01",
+        "TREE_GB_02",
+        "TREE_GB_03",
+        "TREE_GB_04"
+      ],
+      "rate": 1.0,
+      "total": 8
+    },
+    "root_slot_only": {
+      "passed_count": 3,
+      "passed_ids": [
+        "TREE_QA_02",
+        "TREE_GB_02",
+        "TREE_GB_04"
+      ],
+      "rate": 0.375,
+      "total": 8
+    }
+  },
+  "kind": "TRUE_CACHE_IN_WEIGHTS_AND_TREE_COMPOSITION_REPORT",
+  "private_unseen_sdk_8tasks": {
+    "bare_base_no_cache": {
+      "passed_count": 1,
+      "passed_ids": [
+        "SDK_T07"
+      ],
+      "rate": 0.125,
+      "total": 8
+    },
+    "l0_parametric_lora_0_docs": {
+      "passed_count": 3,
+      "passed_ids": [
+        "SDK_T04",
+        "SDK_T07",
+        "SDK_T08"
+      ],
+      "rate": 0.375,
+      "total": 8
+    },
+    "l1_full_kv_cache": {
+      "passed_count": 7,
+      "passed_ids": [
+        "SDK_T01",
+        "SDK_T02",
+        "SDK_T03",
+        "SDK_T05",
+        "SDK_T06",
+        "SDK_T07",
+        "SDK_T08"
+      ],
+      "rate": 0.875,
+      "total": 8
+    }
+  },
+  "sealed_adapter_sha256": {
+    "child_geo_ext": "a04b2dddfb983bab6db4c97c09de3bc0988264cbedb48d1a9ebc6f4173950c2d",
+    "child_quota_ext": "75947571957befa0f4c757334ad7958f0dab4d231359dd8ba5f244f995a73935",
+    "episodic_24turn_chat": "4cfaa9349ea593cc0783bc6185c0d1807fa642555c019e639874495f0f993f33",
+    "root_chronomesh_sdk": "e8bc10d0f8a306b6d435363371ec577fb5ffd3446fe0e9d3a24ae105095fbc17"
+  }
+}

@@ -6,6 +6,34 @@ from typing import Sequence
 
 import torch
 from torch import nn
+import torch.nn.functional as F
+
+
+def _fused_multislot_lora_delta(
+    x_flat: torch.Tensor,
+    lora_a: torch.Tensor,
+    lora_b: torch.Tensor,
+    slot_long: torch.Tensor,
+    parent_slot_long: torch.Tensor | None,
+    out_dtype: torch.dtype,
+) -> torch.Tensor:
+    num_tokens = x_flat.shape[0]
+    num_slots, rank, in_dim = lora_a.shape
+    out_dim = lora_b.shape[1]
+    work_dtype = lora_a.dtype
+
+    x_work = x_flat.to(dtype=work_dtype)
+    a_stacked = lora_a.reshape(num_slots * rank, in_dim)
+    proj_all = F.linear(x_work, a_stacked).view(num_tokens, num_slots, rank)
+
+    slot_grid = torch.arange(num_slots, device=x_flat.device, dtype=torch.long).unsqueeze(0)
+    weights = (slot_long.unsqueeze(1) == slot_grid).to(dtype=work_dtype)
+    if parent_slot_long is not None:
+        weights = weights + (parent_slot_long.unsqueeze(1) == slot_grid).to(dtype=work_dtype)
+
+    masked_proj = (proj_all * weights.unsqueeze(-1)).reshape(num_tokens, num_slots * rank)
+    b_fused = lora_b.permute(1, 0, 2).reshape(out_dim, num_slots * rank)
+    return F.linear(masked_proj, b_fused).to(dtype=out_dtype)
 
 
 @dataclass(frozen=True)
@@ -265,6 +293,24 @@ class QKVLoRASlotPool(nn.Module):
         self.lora_a_v[valid_slot].zero_()
         self.lora_b_v[valid_slot].zero_()
 
+    @torch.no_grad()
+    def load_prescaled_bf16_fast(
+        self,
+        slot_id: int,
+        a_q_pin: torch.Tensor,
+        b_q_pin: torch.Tensor,
+        a_v_pin: torch.Tensor,
+        b_v_pin: torch.Tensor,
+    ) -> None:
+        valid_slot = self._check_slot(slot_id)
+        r_in = int(a_q_pin.shape[0])
+        if r_in < self.rank:
+            self.clear_slot(valid_slot)
+        self.lora_a_q[valid_slot, :r_in].copy_(a_q_pin, non_blocking=True)
+        self.lora_b_q[valid_slot, :, :r_in].copy_(b_q_pin, non_blocking=True)
+        self.lora_a_v[valid_slot, :r_in].copy_(a_v_pin, non_blocking=True)
+        self.lora_b_v[valid_slot, :, :r_in].copy_(b_v_pin, non_blocking=True)
+
     def apply(
         self,
         x: torch.Tensor,
@@ -277,27 +323,18 @@ class QKVLoRASlotPool(nn.Module):
         out_flat = base_qkv.reshape(-1, self.total_out_size)
         num_tokens = x_flat.shape[0]
         slot_long = slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
+        pslot_long = (
+            parent_slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
+            if parent_slot_ids is not None
+            else None
+        )
 
-        work_dtype = self.lora_a_q.dtype
-        x_col = x_flat.to(dtype=work_dtype).unsqueeze(-1)
-
-        aq_sel = torch.index_select(self.lora_a_q, 0, slot_long)
-        bq_sel = torch.index_select(self.lora_b_q, 0, slot_long)
-        dq = torch.bmm(bq_sel, torch.bmm(aq_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
-
-        av_sel = torch.index_select(self.lora_a_v, 0, slot_long)
-        bv_sel = torch.index_select(self.lora_b_v, 0, slot_long)
-        dv = torch.bmm(bv_sel, torch.bmm(av_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
-
-        if parent_slot_ids is not None:
-            pslot_long = parent_slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
-            paq_sel = torch.index_select(self.lora_a_q, 0, pslot_long)
-            pbq_sel = torch.index_select(self.lora_b_q, 0, pslot_long)
-            dq = dq + torch.bmm(pbq_sel, torch.bmm(paq_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
-
-            pav_sel = torch.index_select(self.lora_a_v, 0, pslot_long)
-            pbv_sel = torch.index_select(self.lora_b_v, 0, pslot_long)
-            dv = dv + torch.bmm(pbv_sel, torch.bmm(pav_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
+        dq = _fused_multislot_lora_delta(
+            x_flat, self.lora_a_q, self.lora_b_q, slot_long, pslot_long, out_flat.dtype
+        )
+        dv = _fused_multislot_lora_delta(
+            x_flat, self.lora_a_v, self.lora_b_v, slot_long, pslot_long, out_flat.dtype
+        )
 
         v_offset = self.q_shard_size + self.kv_shard_size
         out_q = out_flat[:, :self.q_shard_size] + dq
@@ -373,6 +410,20 @@ class LinearLoRASlotPool(nn.Module):
         self.lora_a[valid_slot].zero_()
         self.lora_b[valid_slot].zero_()
 
+    @torch.no_grad()
+    def load_prescaled_bf16_fast(
+        self,
+        slot_id: int,
+        a_pin: torch.Tensor,
+        b_pin: torch.Tensor,
+    ) -> None:
+        valid_slot = self._check_slot(slot_id)
+        r_in = int(a_pin.shape[0])
+        if r_in < self.rank:
+            self.clear_slot(valid_slot)
+        self.lora_a[valid_slot, :r_in].copy_(a_pin, non_blocking=True)
+        self.lora_b[valid_slot, :, :r_in].copy_(b_pin, non_blocking=True)
+
     def apply(
         self,
         x: torch.Tensor,
@@ -385,19 +436,14 @@ class LinearLoRASlotPool(nn.Module):
         out_flat = base_out.reshape(-1, self.out_features)
         num_tokens = x_flat.shape[0]
         slot_long = slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
-
-        work_dtype = self.lora_a.dtype
-        x_col = x_flat.to(dtype=work_dtype).unsqueeze(-1)
-        a_sel = torch.index_select(self.lora_a, 0, slot_long)
-        b_sel = torch.index_select(self.lora_b, 0, slot_long)
-        delta = torch.bmm(b_sel, torch.bmm(a_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
-
-        if parent_slot_ids is not None:
-            pslot_long = parent_slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
-            pa_sel = torch.index_select(self.lora_a, 0, pslot_long)
-            pb_sel = torch.index_select(self.lora_b, 0, pslot_long)
-            delta = delta + torch.bmm(pb_sel, torch.bmm(pa_sel, x_col)).squeeze(-1).to(dtype=out_flat.dtype)
-
+        pslot_long = (
+            parent_slot_ids[:num_tokens].to(device=x_flat.device, dtype=torch.long)
+            if parent_slot_ids is not None
+            else None
+        )
+        delta = _fused_multislot_lora_delta(
+            x_flat, self.lora_a, self.lora_b, slot_long, pslot_long, out_flat.dtype
+        )
         return (out_flat + delta).reshape(orig_out_shape)
 
 

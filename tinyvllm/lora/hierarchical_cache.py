@@ -12,8 +12,9 @@ import torch
 from torch import nn
 
 from tinyvllm.lora.prefix_lora_manager import (
+    _discover_mlp_down_modules,
+    _discover_qkv_modules,
     clear_tinyvllm_lora_slot,
-    load_hf_lora_into_tinyvllm_slot,
 )
 
 
@@ -63,6 +64,9 @@ class HierarchicalParametricCacheManager:
         self._l0_slot_to_key: dict[int, str] = {}
         self._l2_lru_keys: list[str] = []
         self._tick: int = 0
+        self._cached_model_id: int | None = None
+        self._cached_qkv_mods: list = []
+        self._cached_down_mods: dict = {}
 
         self._stats = {
             "l1_kv_passthru_hits": 0,
@@ -80,10 +84,20 @@ class HierarchicalParametricCacheManager:
         self._tick += 1
         return self._tick
 
-    def _prepare_l2_tensors(self, adapter_tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    def _prepare_l2_tensors(
+        self,
+        adapter_tensors: dict[str, torch.Tensor],
+        alpha: float = 16.0,
+        rank: int = 8,
+        already_prescaled: bool = False,
+    ) -> dict[str, torch.Tensor]:
+        scale = 1.0 if already_prescaled else (float(alpha) / float(rank))
         packed: dict[str, torch.Tensor] = {}
         for k, t in adapter_tensors.items():
-            cpu_bf16 = t.detach().to(device="cpu", dtype=torch.bfloat16).contiguous()
+            fl = t.detach().float()
+            if k.endswith(".adapter_b") and scale != 1.0:
+                fl = fl * scale
+            cpu_bf16 = fl.to(device="cpu", dtype=torch.bfloat16).contiguous()
             if self.pin_host_memory:
                 cpu_bf16 = cpu_bf16.pin_memory()
             packed[k] = cpu_bf16
@@ -140,7 +154,9 @@ class HierarchicalParametricCacheManager:
         if _sha256_bytes(raw) != entry.l3_sha256:
             raise ValueError(f"L3 disk checksum mismatch for {entry.key}")
         loaded = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
-        entry.l2_tensors = self._prepare_l2_tensors(loaded["adapter"])
+        entry.l2_tensors = self._prepare_l2_tensors(
+            loaded["adapter"], alpha=entry.alpha, rank=entry.rank, already_prescaled=True
+        )
         self._stats["l3_to_l2_reloads"] += 1
         self._touch_l2(entry.key, protected_keys)
 
@@ -173,7 +189,9 @@ class HierarchicalParametricCacheManager:
             rank=int(rank),
             promote_threshold=max(1, int(promote_threshold)),
             parent_key=parent_key,
-            l2_tensors=self._prepare_l2_tensors(adapter_tensors),
+            l2_tensors=self._prepare_l2_tensors(
+                adapter_tensors, alpha=float(alpha), rank=int(rank), already_prescaled=False
+            ),
         )
         self._entries[key] = entry
         self._touch_l2(key)
@@ -225,26 +243,43 @@ class HierarchicalParametricCacheManager:
         self._ensure_in_l2(entry, protected_keys=protected_keys)
         slot_id = self._allocate_or_evict_l0_slot(model, pinned_slots)
 
+        if self._cached_model_id != id(model):
+            self._cached_qkv_mods = _discover_qkv_modules(model)
+            self._cached_down_mods = _discover_mlp_down_modules(model)
+            self._cached_model_id = id(model)
+
+        l2_d = entry.l2_tensors
+
+        def _fast_dma_copy() -> None:
+            for layer_idx, qkv_mod in self._cached_qkv_mods:
+                pool = qkv_mod.qkv_lora_pool
+                q_p = f"model.layers.{layer_idx}.self_attn.q_proj"
+                v_p = f"model.layers.{layer_idx}.self_attn.v_proj"
+                pool.load_prescaled_bf16_fast(
+                    slot_id,
+                    l2_d[f"{q_p}.adapter_a"],
+                    l2_d[f"{q_p}.adapter_b"],
+                    l2_d[f"{v_p}.adapter_a"],
+                    l2_d[f"{v_p}.adapter_b"],
+                )
+                d_mod = self._cached_down_mods.get(layer_idx)
+                if d_mod is not None and getattr(d_mod, "mlp_lora_pool", None) is not None:
+                    d_p = f"model.layers.{layer_idx}.mlp.down_proj"
+                    ak = f"{d_p}.adapter_a"
+                    bk = f"{d_p}.adapter_b"
+                    if ak in l2_d and bk in l2_d:
+                        d_mod.mlp_lora_pool.load_prescaled_bf16_fast(slot_id, l2_d[ak], l2_d[bk])
+                    else:
+                        d_mod.mlp_lora_pool.clear_slot(slot_id)
+
         t0 = time.perf_counter_ns()
         if self._h2d_stream is not None and torch.cuda.is_available():
             with torch.cuda.stream(self._h2d_stream):
-                load_hf_lora_into_tinyvllm_slot(
-                    model,
-                    slot_id,
-                    entry.l2_tensors,
-                    alpha=entry.alpha,
-                    rank=entry.rank,
-                )
+                _fast_dma_copy()
             torch.cuda.current_stream().wait_stream(self._h2d_stream)
             self._h2d_stream.synchronize()
         else:
-            load_hf_lora_into_tinyvllm_slot(
-                model,
-                slot_id,
-                entry.l2_tensors,
-                alpha=entry.alpha,
-                rank=entry.rank,
-            )
+            _fast_dma_copy()
         swap_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
         self._stats["last_h2d_swap_ms"] = round(swap_ms, 4)
         self._stats["Swap_ms_history"].append(round(swap_ms, 4))
