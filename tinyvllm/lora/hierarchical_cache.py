@@ -237,7 +237,7 @@ class HierarchicalParametricCacheManager:
     ) -> tuple[int, bool]:
         entry.last_access_tick = self._next_tick()
         if entry.l0_slot_id > 0:
-            return entry.l0_slot_id, False
+            return entry.l0_slot_id, False, False
 
         was_l2_or_l3 = entry.hit_count > entry.promote_threshold
         self._ensure_in_l2(entry, protected_keys=protected_keys)
@@ -249,26 +249,30 @@ class HierarchicalParametricCacheManager:
             self._cached_model_id = id(model)
 
         l2_d = entry.l2_tensors
+        expanded_flag = False
 
         def _fast_dma_copy() -> None:
+            nonlocal expanded_flag
             for layer_idx, qkv_mod in self._cached_qkv_mods:
                 pool = qkv_mod.qkv_lora_pool
                 q_p = f"model.layers.{layer_idx}.self_attn.q_proj"
                 v_p = f"model.layers.{layer_idx}.self_attn.v_proj"
-                pool.load_prescaled_bf16_fast(
+                if pool.load_prescaled_bf16_fast(
                     slot_id,
                     l2_d[f"{q_p}.adapter_a"],
                     l2_d[f"{q_p}.adapter_b"],
                     l2_d[f"{v_p}.adapter_a"],
                     l2_d[f"{v_p}.adapter_b"],
-                )
+                ):
+                    expanded_flag = True
                 d_mod = self._cached_down_mods.get(layer_idx)
                 if d_mod is not None and getattr(d_mod, "mlp_lora_pool", None) is not None:
                     d_p = f"model.layers.{layer_idx}.mlp.down_proj"
                     ak = f"{d_p}.adapter_a"
                     bk = f"{d_p}.adapter_b"
                     if ak in l2_d and bk in l2_d:
-                        d_mod.mlp_lora_pool.load_prescaled_bf16_fast(slot_id, l2_d[ak], l2_d[bk])
+                        if d_mod.mlp_lora_pool.load_prescaled_bf16_fast(slot_id, l2_d[ak], l2_d[bk]):
+                            expanded_flag = True
                     else:
                         d_mod.mlp_lora_pool.clear_slot(slot_id)
 
@@ -290,7 +294,9 @@ class HierarchicalParametricCacheManager:
             self._stats["l2_to_l0_swaps"] += 1
         else:
             self._stats["l1_to_l0_promotions"] += 1
-        return slot_id, True
+        if expanded_flag:
+            self._stats["rank_expansions"] = self._stats.get("rank_expansions", 0) + 1
+        return slot_id, True, expanded_flag
 
     def route_prompt(self, model: nn.Module, prompt_token_ids: Sequence[int]) -> dict:
         p_list = [int(x) for x in prompt_token_ids]
@@ -330,18 +336,21 @@ class HierarchicalParametricCacheManager:
         pinned_slots: set[int] = set()
         protected_keys = {matched.key}
         parent_slot = 0
+        any_expanded = False
         if matched.parent_key is not None:
             protected_keys.add(matched.parent_key)
             parent_entry = self._entries[matched.parent_key]
             parent_entry.hit_count = max(parent_entry.hit_count, parent_entry.promote_threshold)
-            parent_slot, _ = self._materialize_in_l0(
+            parent_slot, _, p_exp = self._materialize_in_l0(
                 model, parent_entry, pinned_slots=pinned_slots, protected_keys=protected_keys
             )
+            any_expanded = any_expanded or p_exp
             pinned_slots.add(parent_slot)
 
-        child_slot, swapped = self._materialize_in_l0(
+        child_slot, swapped, c_exp = self._materialize_in_l0(
             model, matched, pinned_slots=pinned_slots, protected_keys=protected_keys
         )
+        any_expanded = any_expanded or c_exp
         if was_already_l0 and not swapped:
             self._stats["l0_direct_hits"] += 1
             tier_tag = "L0_GPU_HIT"
@@ -356,6 +365,7 @@ class HierarchicalParametricCacheManager:
             "lora_slot_id": child_slot,
             "lora_parent_slot_id": parent_slot,
             "h2d_swap_ms": self._stats["last_h2d_swap_ms"] if swapped else 0.0,
+            "rank_expanded": any_expanded,
         }
 
     def stats(self) -> dict:

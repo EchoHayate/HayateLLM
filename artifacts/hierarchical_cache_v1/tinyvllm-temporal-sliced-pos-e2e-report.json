@@ -1,0 +1,21 @@
+{
+  "cudagraph_enabled": true,
+  "elapsed_seconds": 128.72,
+  "final_16_pass": "15/16",
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "intermediate_day2_6_pass": "6/6",
+  "kind": "TINYVLLM_TEMPORAL_SLICED_POS_LORA_E2E_REPORT",
+  "natural_day1_7_pass": "7/7",
+  "online_rank_expanded": true,
+  "overall_29_accuracy": 0.9655,
+  "overall_29_concurrent_pass": "28/29",
+  "override_7_pass": "7/7",
+  "pool_capacity_after": 24,
+  "resident_mib": 48.938,
+  "single_slot_concurrent_mixed_horizons": true,
+  "static_9_pass": "8/9"
+}

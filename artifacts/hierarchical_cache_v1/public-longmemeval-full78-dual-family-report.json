@@ -1,0 +1,206 @@
+{
+  "blind_isolation_manifest": {
+    "blind_contexts_sha256": "73f99c5952dab6ca6a2d799f0d2a393f14fb56d6bf94245aac9190536f3d9a06",
+    "dataset_version": "public_mem_ku78_full",
+    "histories_with_s1_prior_belief": 70,
+    "sealed_oracles_sha256": "b4a909e5dd5c734d842efb526a6c838ffb69e22028a343e1216b1cb51f54052a",
+    "source": "xiaowu0162/longmemeval-cleaned (ICLR 2025, ALL 78/78 official knowledge-update items, zero subsetting)",
+    "total_ku_histories": 78
+  },
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "gpu_pool_count": 4,
+  "kind": "PUBLIC_LONGMEMEVAL_FULL78_DUAL_FAMILY_BLIND_REPORT",
+  "models": {
+    "Meta-Llama-3.1-8B-Instruct": {
+      "arms": {
+        "bare": {
+          "combined_148_acc": 0.0608,
+          "combined_148_pass": "9/148",
+          "initial_s1_70_acc": 0.0,
+          "initial_s1_70_pass": "0/70",
+          "initial_s1_70_token_f1": 0.0572,
+          "latest_78_acc": 0.1154,
+          "latest_78_pass": "9/78",
+          "latest_78_token_f1": 0.0198
+        },
+        "decay_lora_2611_25235": {
+          "combined_148_acc": 0.3649,
+          "combined_148_pass": "54/148",
+          "initial_s1_70_acc": 0.1,
+          "initial_s1_70_pass": "7/70",
+          "initial_s1_70_token_f1": 0.2165,
+          "latest_78_acc": 0.6026,
+          "latest_78_pass": "47/78",
+          "latest_78_token_f1": 0.3948
+        },
+        "full_kv_oracle": {
+          "combined_148_acc": 0.723,
+          "combined_148_pass": "107/148",
+          "initial_s1_70_acc": 0.6714,
+          "initial_s1_70_pass": "47/70",
+          "initial_s1_70_token_f1": 0.3542,
+          "latest_78_acc": 0.7692,
+          "latest_78_pass": "60/78",
+          "latest_78_token_f1": 0.332
+        },
+        "ours_hitep": {
+          "combined_148_acc": 0.6892,
+          "combined_148_pass": "102/148",
+          "initial_s1_70_acc": 0.7,
+          "initial_s1_70_pass": "49/70",
+          "initial_s1_70_token_f1": 0.4692,
+          "latest_78_acc": 0.6795,
+          "latest_78_pass": "53/78",
+          "latest_78_token_f1": 0.3598
+        },
+        "rag_top1": {
+          "combined_148_acc": 0.3311,
+          "combined_148_pass": "49/148",
+          "initial_s1_70_acc": 0.2857,
+          "initial_s1_70_pass": "20/70",
+          "initial_s1_70_token_f1": 0.2837,
+          "latest_78_acc": 0.3718,
+          "latest_78_pass": "29/78",
+          "latest_78_token_f1": 0.3122
+        },
+        "shuffled_lora": {
+          "combined_148_acc": 0.473,
+          "combined_148_pass": "70/148",
+          "initial_s1_70_acc": 0.4143,
+          "initial_s1_70_pass": "29/70",
+          "initial_s1_70_token_f1": 0.336,
+          "latest_78_acc": 0.5256,
+          "latest_78_pass": "41/78",
+          "latest_78_token_f1": 0.3581
+        }
+      },
+      "exact_mcnemar_significance": {
+        "combined148_hitep_vs_decay_lora": {
+          "a_only": 55,
+          "b_only": 7,
+          "two_sided_p": 2.4300843108615577e-10
+        },
+        "combined148_hitep_vs_rag": {
+          "a_only": 66,
+          "b_only": 13,
+          "two_sided_p": 1.0781441177091488e-09
+        },
+        "latest78_hitep_vs_bare": {
+          "a_only": 50,
+          "b_only": 6,
+          "two_sided_p": 1.0182093779231849e-09
+        },
+        "latest78_hitep_vs_rag": {
+          "a_only": 32,
+          "b_only": 8,
+          "two_sided_p": 0.0001821658297558315
+        },
+        "s1_70_hitep_vs_decay_lora": {
+          "a_only": 43,
+          "b_only": 1,
+          "two_sided_p": 5.115907697472721e-12
+        }
+      },
+      "parallel_a100_shards": 4,
+      "router_initial_s1_70_accuracy": "70/70",
+      "router_latest_78_accuracy": "72/78",
+      "wall_clock_seconds": 1770.58
+    },
+    "Qwen3-8B": {
+      "arms": {
+        "bare": {
+          "combined_148_acc": 0.1757,
+          "combined_148_pass": "26/148",
+          "initial_s1_70_acc": 0.2143,
+          "initial_s1_70_pass": "15/70",
+          "initial_s1_70_token_f1": 0.1446,
+          "latest_78_acc": 0.141,
+          "latest_78_pass": "11/78",
+          "latest_78_token_f1": 0.1055
+        },
+        "decay_lora_2611_25235": {
+          "combined_148_acc": 0.277,
+          "combined_148_pass": "41/148",
+          "initial_s1_70_acc": 0.1,
+          "initial_s1_70_pass": "7/70",
+          "initial_s1_70_token_f1": 0.2019,
+          "latest_78_acc": 0.4359,
+          "latest_78_pass": "34/78",
+          "latest_78_token_f1": 0.2758
+        },
+        "full_kv_oracle": {
+          "combined_148_acc": 0.6284,
+          "combined_148_pass": "93/148",
+          "initial_s1_70_acc": 0.5286,
+          "initial_s1_70_pass": "37/70",
+          "initial_s1_70_token_f1": 0.3837,
+          "latest_78_acc": 0.7179,
+          "latest_78_pass": "56/78",
+          "latest_78_token_f1": 0.5614
+        },
+        "ours_hitep": {
+          "combined_148_acc": 0.4527,
+          "combined_148_pass": "67/148",
+          "initial_s1_70_acc": 0.4,
+          "initial_s1_70_pass": "28/70",
+          "initial_s1_70_token_f1": 0.3918,
+          "latest_78_acc": 0.5,
+          "latest_78_pass": "39/78",
+          "latest_78_token_f1": 0.262
+        },
+        "rag_top1": {
+          "combined_148_acc": 0.2905,
+          "combined_148_pass": "43/148",
+          "initial_s1_70_acc": 0.2,
+          "initial_s1_70_pass": "14/70",
+          "initial_s1_70_token_f1": 0.1839,
+          "latest_78_acc": 0.3718,
+          "latest_78_pass": "29/78",
+          "latest_78_token_f1": 0.3154
+        },
+        "shuffled_lora": {
+          "combined_148_acc": 0.3446,
+          "combined_148_pass": "51/148",
+          "initial_s1_70_acc": 0.2429,
+          "initial_s1_70_pass": "17/70",
+          "initial_s1_70_token_f1": 0.2852,
+          "latest_78_acc": 0.4359,
+          "latest_78_pass": "34/78",
+          "latest_78_token_f1": 0.2743
+        }
+      },
+      "exact_mcnemar_significance": {
+        "combined148_hitep_vs_decay_lora": {
+          "a_only": 34,
+          "b_only": 8,
+          "two_sided_p": 6.877111491121468e-05
+        },
+        "combined148_hitep_vs_rag": {
+          "a_only": 48,
+          "b_only": 24,
+          "two_sided_p": 0.006309827313666047
+        },
+        "latest78_hitep_vs_bare": {
+          "a_only": 36,
+          "b_only": 8,
+          "two_sided_p": 2.5448598648836196e-05
+        },
+        "latest78_hitep_vs_rag": {
+          "a_only": 24,
+          "b_only": 14,
+          "two_sided_p": 0.14330665429588407
+        },
+        "s1_70_hitep_vs_decay_lora": {
+          "a_only": 24,
+          "b_only": 3,
+          "two_sided_p": 4.9233436584472656e-05
+        }
+      },
+      "parallel_a100_shards": 4,
+      "router_initial_s1_70_accuracy": "70/70",
+      "router_latest_78_accuracy": "59/78",
+      "wall_clock_seconds": 1413.1
+    }
+  },
+  "total_elapsed_seconds": 3246.84
+}

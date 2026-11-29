@@ -1,0 +1,706 @@
+{
+  "longmemeval_ku78_oracles": [
+    {
+      "has_session1_prior_belief": true,
+      "id": "6a1eabeb",
+      "latest_answer": "25 minutes and 50 seconds (or 25:50)",
+      "question": "What was my personal best time in the charity 5K run?",
+      "question_date": "2023/06/01 (Thu) 00:58",
+      "session1_date": "2023/05/25 (Thu) 20:21",
+      "session2_date": "2023/05/27 (Sat) 10:20"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "6aeb4375",
+      "latest_answer": "four",
+      "question": "How many Korean restaurants have I tried in my city?",
+      "question_date": "2023/10/08 (Sun) 21:51",
+      "session1_date": "2023/08/11 (Fri) 09:00",
+      "session2_date": "2023/09/30 (Sat) 18:01"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "830ce83f",
+      "latest_answer": "the suburbs",
+      "question": "Where did Rachel move to after her recent relocation?",
+      "question_date": "2023/06/24 (Sat) 08:50",
+      "session1_date": "2023/05/21 (Sun) 09:14",
+      "session2_date": "2023/05/26 (Fri) 03:55"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "852ce960",
+      "latest_answer": "$400,000",
+      "question": "What was the amount I was pre-approved for when I got my mortgage from Wells Fargo?",
+      "question_date": "2023/12/09 (Sat) 11:53",
+      "session1_date": "2023/08/11 (Fri) 05:59",
+      "session2_date": "2023/11/30 (Thu) 12:13"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "945e3d21",
+      "latest_answer": "Three times a week.",
+      "question": "How often do I attend yoga classes to help with my anxiety?",
+      "question_date": "2023/12/25 (Mon) 05:30",
+      "session1_date": "2023/08/11 (Fri) 00:31",
+      "session2_date": "2023/11/30 (Thu) 01:57"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "d7c942c3",
+      "latest_answer": "Yes.",
+      "question": "Is my mom using the same grocery list method as me?",
+      "question_date": "2023/05/08 (Mon) 03:18",
+      "session1_date": "2023/03/11 (Sat) 09:37",
+      "session2_date": "2023/04/30 (Sun) 16:28"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "71315a70",
+      "latest_answer": "10-12 hours",
+      "question": "How many hours have I spent on my abstract ocean sculpture?",
+      "question_date": "2023/06/18 (Sun) 14:57",
+      "session1_date": "2023/06/11 (Sun) 05:12",
+      "session2_date": "2023/06/17 (Sat) 00:29"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "89941a93",
+      "latest_answer": "4",
+      "question": "How many bikes do I currently own?",
+      "question_date": "2023/10/29 (Sun) 15:48",
+      "session1_date": "2023/02/22 (Wed) 08:13",
+      "session2_date": "2023/10/10 (Tue) 23:08"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "ce6d2d27",
+      "latest_answer": "Friday",
+      "question": "What day of the week do I take a cocktail-making class?",
+      "question_date": "2023/07/12 (Wed) 04:11",
+      "session1_date": "2023/06/16 (Fri) 18:41",
+      "session2_date": "2023/06/30 (Fri) 12:19"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "9ea5eabc",
+      "latest_answer": "Paris",
+      "question": "Where did I go on my most recent family trip?",
+      "question_date": "2023/06/09 (Fri) 21:26",
+      "session1_date": "2023/05/29 (Mon) 07:23",
+      "session2_date": "2023/05/30 (Tue) 16:34"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "07741c44",
+      "latest_answer": "under my bed",
+      "question": "Where do I initially keep my old sneakers?",
+      "question_date": "2023/11/30 (Thu) 14:06",
+      "session1_date": "2023/08/11 (Fri) 01:11",
+      "session2_date": "2023/11/30 (Thu) 12:13"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "a1eacc2a",
+      "latest_answer": "seven",
+      "question": "How many short stories have I written since I started writing regularly?",
+      "question_date": "2023/06/14 (Wed) 08:23",
+      "session1_date": "2023/05/21 (Sun) 00:53",
+      "session2_date": "2023/05/30 (Tue) 06:33"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "184da446",
+      "latest_answer": "220",
+      "question": "How many pages of 'A Short History of Nearly Everything' have I read so far?",
+      "question_date": "2023/06/28 (Wed) 22:01",
+      "session1_date": "2023/05/20 (Sat) 12:21",
+      "session2_date": "2023/05/29 (Mon) 09:56"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "031748ae",
+      "latest_answer": "When you just started your new role as Senior Software Engineer, you led 4 engineers. Now, you lead 5 engineers",
+      "question": "How many engineers do I lead when I just started my new role as Senior Software Engineer? How many engineers do I lead now?",
+      "question_date": "2023/10/31 (Tue) 06:56",
+      "session1_date": "2023/05/11 (Thu) 03:19",
+      "session2_date": "2023/10/24 (Tue) 08:45"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "4d6b87c8",
+      "latest_answer": "25",
+      "question": "How many titles are currently on my to-watch list?",
+      "question_date": "2023/06/20 (Tue) 09:36",
+      "session1_date": "2023/05/22 (Mon) 04:21",
+      "session2_date": "2023/05/28 (Sun) 03:00"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "0f05491a",
+      "latest_answer": "120",
+      "question": "How many stars do I need to reach the gold level on my Starbucks Rewards app?",
+      "question_date": "2023/08/01 (Tue) 14:49",
+      "session1_date": "2023/07/11 (Tue) 18:10",
+      "session2_date": "2023/07/30 (Sun) 03:56"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "08e075c7",
+      "latest_answer": "9 months",
+      "question": "How long have I been using my Fitbit Charge 3?",
+      "question_date": "2023/09/03 (Sun) 20:23",
+      "session1_date": "2023/06/18 (Sun) 00:48",
+      "session2_date": "2023/09/02 (Sat) 15:11"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "f9e8c073",
+      "latest_answer": "five",
+      "question": "How many sessions of the bereavement support group did I attend?",
+      "question_date": "2023/11/14 (Tue) 04:58",
+      "session1_date": "2023/05/11 (Thu) 15:30",
+      "session2_date": "2023/10/30 (Mon) 14:10"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "41698283",
+      "latest_answer": "a 70-200mm zoom lens",
+      "question": "What type of camera lens did I purchase most recently?",
+      "question_date": "2023/09/08 (Fri) 04:23",
+      "session1_date": "2023/03/11 (Sat) 22:01",
+      "session2_date": "2023/08/30 (Wed) 04:01"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "2698e78f",
+      "latest_answer": "every week",
+      "question": "How often do I see my therapist, Dr. Smith?",
+      "question_date": "2023/12/01 (Fri) 13:17",
+      "session1_date": "2023/04/03 (Mon) 02:03",
+      "session2_date": "2023/11/03 (Fri) 08:08"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "b6019101",
+      "latest_answer": "5",
+      "question": "How many MCU films did I watch in the last 3 months?",
+      "question_date": "2023/06/06 (Tue) 10:43",
+      "session1_date": "2023/05/20 (Sat) 09:06",
+      "session2_date": "2023/05/25 (Thu) 17:09"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "45dc21b6",
+      "latest_answer": "3",
+      "question": "How many of Emma's recipes have I tried out?",
+      "question_date": "2023/06/09 (Fri) 10:52",
+      "session1_date": "2023/05/24 (Wed) 00:43",
+      "session2_date": "2023/05/28 (Sun) 20:08"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "5a4f22c0",
+      "latest_answer": "TechCorp",
+      "question": "What company is Rachel, an old colleague from my previous company, currently working at?",
+      "question_date": "2023/06/20 (Tue) 11:24",
+      "session1_date": "2023/05/21 (Sun) 07:23",
+      "session2_date": "2023/05/22 (Mon) 16:06"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "6071bd76",
+      "latest_answer": "You switched to less water (5 ounces) per tablespoon of coffee.",
+      "question": "For the coffee-to-water ratio in my French press, did I switch to more water per tablespoon of coffee, or less?",
+      "question_date": "2023/07/23 (Sun) 03:18",
+      "session1_date": "2023/02/11 (Sat) 17:37",
+      "session2_date": "2023/06/30 (Fri) 11:33"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "e493bb7c",
+      "latest_answer": "in my bedroom",
+      "question": "Where is the painting 'Ethereal Dreams' by Emma Taylor currently hanging?",
+      "question_date": "2023/11/29 (Wed) 08:35",
+      "session1_date": "2023/07/11 (Tue) 05:35",
+      "session2_date": "2023/10/30 (Mon) 00:58"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "618f13b2",
+      "latest_answer": "six",
+      "question": "How many times have I worn my new black Converse Chuck Taylor All Star sneakers?",
+      "question_date": "2023/05/28 (Sun) 22:52",
+      "session1_date": "2023/05/24 (Wed) 12:16",
+      "session2_date": "2023/05/24 (Wed) 21:51"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "72e3ee87",
+      "latest_answer": "50",
+      "question": "How many episodes of the Science series have I completed on Crash Course?",
+      "question_date": "2023/06/21 (Wed) 00:41",
+      "session1_date": "2023/05/20 (Sat) 08:00",
+      "session2_date": "2023/05/24 (Wed) 17:11"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "c4ea545c",
+      "latest_answer": "Yes",
+      "question": "Do I go to the gym more frequently than I did previously?",
+      "question_date": "2023/08/18 (Fri) 04:17",
+      "session1_date": "2023/06/01 (Thu) 00:10",
+      "session2_date": "2023/08/15 (Tue) 10:57"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "01493427",
+      "latest_answer": "25",
+      "question": "How many new postcards have I added to my collection since I started collecting again?",
+      "question_date": "2023/12/20 (Wed) 22:41",
+      "session1_date": "2023/08/11 (Fri) 20:17",
+      "session2_date": "2023/11/30 (Thu) 20:25"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "6a27ffc2",
+      "latest_answer": "30",
+      "question": "How many videos of Corey Schafer's Python programming series have I completed so far?",
+      "question_date": "2023/05/26 (Fri) 16:53",
+      "session1_date": "2023/05/21 (Sun) 15:59",
+      "session2_date": "2023/05/24 (Wed) 01:01"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "2133c1b5",
+      "latest_answer": "3 months",
+      "question": "How long have I been living in my current apartment in Harajuku?",
+      "question_date": "2023/10/15 (Sun) 12:38",
+      "session1_date": "2023/04/11 (Tue) 04:23",
+      "session2_date": "2023/10/15 (Sun) 17:11"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "18bc8abd",
+      "latest_answer": "Kansas City Masterpiece",
+      "question": "What brand of BBQ sauce am I currently obsessed with?",
+      "question_date": "2023/07/02 (Sun) 10:10",
+      "session1_date": "2023/04/16 (Sun) 11:33",
+      "session2_date": "2023/06/30 (Fri) 12:37"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "db467c8c",
+      "latest_answer": "nine months",
+      "question": "How long have my parents been staying with me in the US?",
+      "question_date": "2023/10/22 (Sun) 20:20",
+      "session1_date": "2023/07/16 (Sun) 05:22",
+      "session2_date": "2023/10/20 (Fri) 00:37"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "7a87bd0c",
+      "latest_answer": "4 weeks",
+      "question": "How long have I been sticking to my daily tidying routine?",
+      "question_date": "2023/09/30 (Sat) 18:36",
+      "session1_date": "2023/06/11 (Sun) 06:33",
+      "session2_date": "2023/09/30 (Sat) 21:43"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "e61a7584",
+      "latest_answer": "9 months",
+      "question": "How long have I had my cat, Luna?",
+      "question_date": "2023/11/30 (Thu) 03:32",
+      "session1_date": "2023/08/11 (Fri) 21:17",
+      "session2_date": "2023/11/30 (Thu) 11:13"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "1cea1afa",
+      "latest_answer": "600",
+      "question": "How many Instagram followers do I currently have?",
+      "question_date": "2023/06/08 (Thu) 22:24",
+      "session1_date": "2023/05/21 (Sun) 16:22",
+      "session2_date": "2023/05/25 (Thu) 22:45"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "ed4ddc30",
+      "latest_answer": "20",
+      "question": "How many dozen eggs do we currently have stocked up in our refrigerator?",
+      "question_date": "2023/03/16 (Thu) 07:05",
+      "session1_date": "2023/01/11 (Wed) 08:24",
+      "session2_date": "2023/03/15 (Wed) 12:06"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "8fb83627",
+      "latest_answer": "Five",
+      "question": "How many issues of National Geographic have I finished reading?",
+      "question_date": "2023/07/18 (Tue) 09:43",
+      "session1_date": "2023/04/20 (Thu) 01:29",
+      "session2_date": "2023/07/15 (Sat) 23:48"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "b01defab",
+      "latest_answer": "Yes",
+      "question": "Did I finish reading 'The Nightingale' by Kristin Hannah?",
+      "question_date": "2023/04/23 (Sun) 13:41",
+      "session1_date": "2023/01/21 (Sat) 18:13",
+      "session2_date": "2023/03/30 (Thu) 16:23"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "22d2cb42",
+      "latest_answer": "The music shop on Main St.",
+      "question": "Where did I get my guitar serviced?",
+      "question_date": "2023/06/12 (Mon) 07:37",
+      "session1_date": "2023/05/23 (Tue) 07:37",
+      "session2_date": "2023/05/26 (Fri) 13:13"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "0e4e4c46",
+      "latest_answer": "132 points",
+      "question": "What is my current highest score in Ticket to Ride?",
+      "question_date": "2023/06/09 (Fri) 07:46",
+      "session1_date": "2023/05/25 (Thu) 19:52",
+      "session2_date": "2023/05/30 (Tue) 16:19"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "4b24c848",
+      "latest_answer": "five",
+      "question": "How many tops have I bought from H&M so far?",
+      "question_date": "2023/10/20 (Fri) 18:28",
+      "session1_date": "2023/08/11 (Fri) 16:44",
+      "session2_date": "2023/09/30 (Sat) 22:38"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "7e974930",
+      "latest_answer": "$420",
+      "question": "How much did I earn at the Downtown Farmers Market on my most recent visit?",
+      "question_date": "2023/10/02 (Mon) 04:40",
+      "session1_date": "2023/04/11 (Tue) 07:47",
+      "session2_date": "2023/09/30 (Sat) 08:34"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "603deb26",
+      "latest_answer": "10",
+      "question": "How many times have I tried making a Negroni at home since my friend Emma showed me how to make it?",
+      "question_date": "2023/12/29 (Fri) 12:41",
+      "session1_date": "2023/08/11 (Fri) 11:16",
+      "session2_date": "2023/11/30 (Thu) 19:55"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "59524333",
+      "latest_answer": "6:00 pm",
+      "question": "What time do I usually go to the gym?",
+      "question_date": "2023/06/08 (Thu) 00:54",
+      "session1_date": "2023/02/11 (Sat) 15:33",
+      "session2_date": "2023/05/30 (Tue) 20:57"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "5831f84d",
+      "latest_answer": "15",
+      "question": "How many Crash Course videos have I watched in the past few weeks?",
+      "question_date": "2023/10/05 (Thu) 21:04",
+      "session1_date": "2023/08/11 (Fri) 20:45",
+      "session2_date": "2023/09/30 (Sat) 19:53"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "eace081b",
+      "latest_answer": "Oahu",
+      "question": "Where am I planning to stay for my birthday trip to Hawaii?",
+      "question_date": "2023/06/08 (Thu) 16:35",
+      "session1_date": "2023/05/26 (Fri) 12:09",
+      "session2_date": "2023/05/30 (Tue) 03:06"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "affe2881",
+      "latest_answer": "32",
+      "question": "How many different species of birds have I seen in my local park?",
+      "question_date": "2023/06/28 (Wed) 14:23",
+      "session1_date": "2023/05/25 (Thu) 14:48",
+      "session2_date": "2023/05/29 (Mon) 16:16"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "50635ada",
+      "latest_answer": "Premier Silver",
+      "question": "What was my previous frequent flyer status on United Airlines before I got the current status?",
+      "question_date": "2023/06/19 (Mon) 14:41",
+      "session1_date": "2022/09/16 (Fri) 13:18",
+      "session2_date": "2023/05/30 (Tue) 03:31"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "e66b632c",
+      "latest_answer": "27 minutes and 45 seconds",
+      "question": "What was my previous personal best time for the charity 5K run?",
+      "question_date": "2023/08/23 (Wed) 07:49",
+      "session1_date": "2023/04/11 (Tue) 23:44",
+      "session2_date": "2023/07/30 (Sun) 22:59"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "0ddfec37",
+      "latest_answer": "15",
+      "question": "How many autographed baseballs have I added to my collection in the first three months of collection?",
+      "question_date": "2024/01/12 (Fri) 07:27",
+      "session1_date": "2023/07/11 (Tue) 18:46",
+      "session2_date": "2023/12/30 (Sat) 05:57"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "f685340e",
+      "latest_answer": "Previously, you play tennis with your friends at the local park every week (on Sunday). Currently, you play tennis every other week (on Sunday).",
+      "question": "How often do I play tennis with my friends at the local park previously? How often do I play now?",
+      "question_date": "2023/08/15 (Tue) 05:55",
+      "session1_date": "2023/03/11 (Sat) 07:01",
+      "session2_date": "2023/07/30 (Sun) 01:19"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "cc5ded98",
+      "latest_answer": "about two hours",
+      "question": "How much time do I dedicate to coding exercises each day?",
+      "question_date": "2023/06/22 (Thu) 19:41",
+      "session1_date": "2023/05/25 (Thu) 04:18",
+      "session2_date": "2023/05/27 (Sat) 12:58"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "dfde3500",
+      "latest_answer": "Wednesday",
+      "question": "What day of the week did I meet with my previous language exchange tutor Juan?",
+      "question_date": "2023/06/25 (Sun) 04:48",
+      "session1_date": "2023/05/26 (Fri) 01:49",
+      "session2_date": "2023/05/26 (Fri) 01:55"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "69fee5aa",
+      "latest_answer": "38",
+      "question": "How many pre-1920 American coins do I have in my collection?",
+      "question_date": "2023/05/28 (Sun) 13:18",
+      "session1_date": "2023/05/20 (Sat) 16:05",
+      "session2_date": "2023/05/24 (Wed) 21:49"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "7401057b",
+      "latest_answer": "Two",
+      "question": "How many free night's stays can I redeem at any Hilton property with my accumulated points?",
+      "question_date": "2023/06/23 (Fri) 07:47",
+      "session1_date": "2023/05/20 (Sat) 20:24",
+      "session2_date": "2023/05/28 (Sun) 09:25"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "cf22b7bf",
+      "latest_answer": "10 pounds",
+      "question": "How much weight have I lost since I started going to the gym consistently?",
+      "question_date": "2023/06/23 (Fri) 16:42",
+      "session1_date": "2023/05/21 (Sun) 02:05",
+      "session2_date": "2023/06/21 (Wed) 01:24"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "a2f3aa27",
+      "latest_answer": "1300",
+      "question": "How many followers do I have on Instagram now?",
+      "question_date": "2023/06/03 (Sat) 09:01",
+      "session1_date": "2023/05/28 (Sun) 06:23",
+      "session2_date": "2023/05/28 (Sun) 14:10"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "c7dc5443",
+      "latest_answer": "5-2",
+      "question": "What is my current record in the recreational volleyball league?",
+      "question_date": "2023/07/17 (Mon) 02:55",
+      "session1_date": "2023/06/16 (Fri) 23:16",
+      "session2_date": "2023/06/30 (Fri) 08:14"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "06db6396",
+      "latest_answer": "5",
+      "question": "How many projects have I completed since starting painting classes?",
+      "question_date": "2023/10/20 (Fri) 12:00",
+      "session1_date": "2023/08/16 (Wed) 03:47",
+      "session2_date": "2023/10/09 (Mon) 13:24"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "3ba21379",
+      "latest_answer": "Ford F-150 pickup truck",
+      "question": "What type of vehicle model am I currently working on?",
+      "question_date": "2023/06/11 (Sun) 18:18",
+      "session1_date": "2023/05/27 (Sat) 02:41",
+      "session2_date": "2023/05/30 (Tue) 17:18"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "9bbe84a2",
+      "latest_answer": "level 100",
+      "question": "What was my previous goal for my Apex Legends level before I updated my goal?",
+      "question_date": "2023/10/12 (Thu) 00:50",
+      "session1_date": "2023/06/16 (Fri) 20:24",
+      "session2_date": "2023/09/30 (Sat) 13:20"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "10e09553",
+      "latest_answer": "7",
+      "question": "How many largemouth bass did I catch with Alex on the earlier fishing trip to Lake Michigan before the 7/22 trip?",
+      "question_date": "2023/12/12 (Tue) 20:12",
+      "session1_date": "2023/08/11 (Fri) 09:49",
+      "session2_date": "2023/11/30 (Thu) 18:58"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "dad224aa",
+      "latest_answer": "7:30 am",
+      "question": "What time do I wake up on Saturday mornings?",
+      "question_date": "2023/06/15 (Thu) 00:49",
+      "session1_date": "2023/05/24 (Wed) 15:08",
+      "session2_date": "2023/05/28 (Sun) 15:08"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "ba61f0b9",
+      "latest_answer": "6",
+      "question": "How many women are on the team led by my former manager Rachel?",
+      "question_date": "2023/08/09 (Wed) 07:46",
+      "session1_date": "2023/01/18 (Wed) 04:42",
+      "session2_date": "2023/07/20 (Thu) 15:27"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "42ec0761",
+      "latest_answer": "Yes",
+      "question": "Do I have a spare screwdriver for opening up my laptop?",
+      "question_date": "2023/09/06 (Wed) 17:02",
+      "session1_date": "2023/08/11 (Fri) 19:15",
+      "session2_date": "2023/08/15 (Tue) 13:26"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "5c40ec5b",
+      "latest_answer": "We've met up twice.",
+      "question": "How many times have I met up with Alex from Germany?",
+      "question_date": "2023/10/15 (Sun) 07:17",
+      "session1_date": "2023/08/11 (Fri) 08:57",
+      "session2_date": "2023/09/30 (Sat) 09:14"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "c6853660",
+      "latest_answer": "You increased the limit (from one cup to two cups)",
+      "question": "Did I mostly recently increase or decrease the limit on the number of cups of coffee in the morning?",
+      "question_date": "2023/06/26 (Mon) 00:11",
+      "session1_date": "2023/05/28 (Sun) 16:24",
+      "session2_date": "2023/05/29 (Mon) 10:35"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "26bdc477",
+      "latest_answer": "five",
+      "question": "How many trips have I taken my Canon EOS 80D camera on?",
+      "question_date": "2023/06/14 (Wed) 10:15",
+      "session1_date": "2023/03/16 (Thu) 10:03",
+      "session2_date": "2023/05/30 (Tue) 02:46"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "0977f2af",
+      "latest_answer": "Instant Pot",
+      "question": "What new kitchen gadget did I invest in before getting the Air Fryer?",
+      "question_date": "2023/05/24 (Wed) 22:13",
+      "session1_date": "2023/05/21 (Sun) 00:05",
+      "session2_date": "2023/05/21 (Sun) 22:02"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "6aeb4375_abs",
+      "latest_answer": "The information provided is not enough. You mentioned trying Korean restaurants but not Italian restaurants.",
+      "question": "How many Italian restaurants have I tried in my city?",
+      "question_date": "2023/06/24 (Sat) 09:01",
+      "session1_date": "2023/05/28 (Sun) 06:51",
+      "session2_date": "2023/05/30 (Tue) 23:08"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "031748ae_abs",
+      "latest_answer": "The information provided is not enough. You mentioned starting the role as Senior Software Engineer but not Software Engineer Manager.",
+      "question": "How many engineers do I lead when I just started my new role as Software Engineer Manager?",
+      "question_date": "2023/06/03 (Sat) 02:36",
+      "session1_date": "2023/05/23 (Tue) 07:35",
+      "session2_date": "2023/05/24 (Wed) 00:36"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "2698e78f_abs",
+      "latest_answer": "The information provided is not enough. You mentioned seeing Dr. Smith but not Dr. Johnson.",
+      "question": "How often do I see Dr. Johnson?",
+      "question_date": "2023/05/31 (Wed) 19:10",
+      "session1_date": "2023/05/20 (Sat) 19:23",
+      "session2_date": "2023/05/28 (Sun) 14:49"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "2133c1b5_abs",
+      "latest_answer": "The information provided is not enough. You mentioned living in Harajuku but not Shinjuku.",
+      "question": "How long have I been living in my current apartment in Shinjuku?",
+      "question_date": "2023/10/15 (Sun) 09:44",
+      "session1_date": "2023/04/11 (Tue) 03:08",
+      "session2_date": "2023/10/15 (Sun) 07:11"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "0ddfec37_abs",
+      "latest_answer": "The information provided is not enough. You mentioned collecting autographed baseball but not football.",
+      "question": "How many autographed football have I added to my collection in the first three months of collection?",
+      "question_date": "2023/06/16 (Fri) 03:13",
+      "session1_date": "2023/05/22 (Mon) 11:02",
+      "session2_date": "2023/05/25 (Thu) 19:03"
+    },
+    {
+      "has_session1_prior_belief": false,
+      "id": "f685340e_abs",
+      "latest_answer": "The information provided is not enough. You mentioned playing tennis but not table tennis.",
+      "question": "How often do I play table tennis with my friends at the local park?",
+      "question_date": "2023/06/19 (Mon) 15:12",
+      "session1_date": "2023/05/20 (Sat) 22:59",
+      "session2_date": "2023/05/25 (Thu) 01:49"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "89941a94",
+      "latest_answer": "Yes. (You have a road bike too.)",
+      "question": "Before I purchased the gravel bike, do I have other bikes in addition to my mountain bike and my commuter bike?",
+      "question_date": "2023/06/26 (Mon) 07:42",
+      "session1_date": "2023/05/26 (Fri) 09:04",
+      "session2_date": "2023/05/29 (Mon) 13:20"
+    },
+    {
+      "has_session1_prior_belief": true,
+      "id": "07741c45",
+      "latest_answer": "in a shoe rack in my closet",
+      "question": "Where do I currently keep my old sneakers?",
+      "question_date": "2023/06/07 (Wed) 04:15",
+      "session1_date": "2023/05/20 (Sat) 12:36",
+      "session2_date": "2023/05/26 (Fri) 13:05"
+    }
+  ]
+}

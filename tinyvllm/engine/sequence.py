@@ -120,6 +120,10 @@ class Sequence:
         if isinstance(parent_slot, bool) or not isinstance(parent_slot, int) or parent_slot < 0:
             raise ValueError("lora_parent_slot_id must be a non-negative integer")
         self.lora_parent_slot_id = parent_slot
+        max_pos = getattr(sampling_params, "lora_max_pos", 2147483647)
+        if isinstance(max_pos, bool) or not isinstance(max_pos, int) or max_pos < 0:
+            raise ValueError("lora_max_pos must be a non-negative integer")
+        self.lora_max_pos = max_pos
 
 
     def __len__(self):                                  # 声明 __len__ 函数, 使得可以调用 len(Sequence) 返回长度
@@ -199,6 +203,9 @@ class Sequence:
         )
         parent_s = getattr(self, "lora_parent_slot_id", 0)
         child_s = getattr(self, "lora_slot_id", 0)
+        max_p = getattr(self, "lora_max_pos", 2147483647)
+        if max_p != 2147483647:
+            return (*base_tuple, (child_s, parent_s, max_p), tail_item)
         if parent_s > 0:
             return (*base_tuple, (child_s, parent_s), tail_item)
         if child_s > 0:
@@ -237,6 +244,7 @@ class Sequence:
         self.max_tokens = 0
         self.lora_slot_id = 0
         self.lora_parent_slot_id = 0
+        self.lora_max_pos = 2147483647
         self.num_cached_tokens = num_cached_blocks * self.block_size
         if len(state) >= 9:
             (self.num_computed_tokens, self.prefill_chunk_start,
@@ -277,7 +285,14 @@ class Sequence:
             self.max_tokens = max_tokens
         if len(state) >= 18:
             lora_slot = state[16]
-            if isinstance(lora_slot, tuple) and len(lora_slot) == 2:
+            if isinstance(lora_slot, tuple) and len(lora_slot) == 3:
+                c_slot, p_slot, m_pos = lora_slot
+                if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in (c_slot, p_slot, m_pos)):
+                    raise ValueError("lora slot 3-tuple must contain non-negative integers")
+                self.lora_slot_id = c_slot
+                self.lora_parent_slot_id = p_slot
+                self.lora_max_pos = m_pos
+            elif isinstance(lora_slot, tuple) and len(lora_slot) == 2:
                 c_slot, p_slot = lora_slot
                 if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in (c_slot, p_slot)):
                     raise ValueError("lora slot tuple must contain non-negative integers")

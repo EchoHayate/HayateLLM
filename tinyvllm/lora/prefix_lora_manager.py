@@ -16,6 +16,8 @@ def _fused_multislot_lora_delta(
     slot_long: torch.Tensor,
     parent_slot_long: torch.Tensor | None,
     out_dtype: torch.dtype,
+    rank_pos: torch.Tensor | None = None,
+    token_max_pos: torch.Tensor | None = None,
 ) -> torch.Tensor:
     num_tokens = x_flat.shape[0]
     num_slots, rank, in_dim = lora_a.shape
@@ -27,11 +29,18 @@ def _fused_multislot_lora_delta(
     proj_all = F.linear(x_work, a_stacked).view(num_tokens, num_slots, rank)
 
     slot_grid = torch.arange(num_slots, device=x_flat.device, dtype=torch.long).unsqueeze(0)
-    weights = (slot_long.unsqueeze(1) == slot_grid).to(dtype=work_dtype)
-    if parent_slot_long is not None:
-        weights = weights + (parent_slot_long.unsqueeze(1) == slot_grid).to(dtype=work_dtype)
+    child_match = (slot_long.unsqueeze(1) == slot_grid).unsqueeze(-1)
+    if rank_pos is not None and token_max_pos is not None:
+        pos_gate = rank_pos.unsqueeze(0) <= token_max_pos[:num_tokens].to(device=x_flat.device, dtype=torch.long).view(-1, 1, 1)
+        weights_3d = (child_match & pos_gate).to(dtype=work_dtype)
+    else:
+        weights_3d = child_match.expand(-1, -1, rank).to(dtype=work_dtype)
 
-    masked_proj = (proj_all * weights.unsqueeze(-1)).reshape(num_tokens, num_slots * rank)
+    if parent_slot_long is not None:
+        parent_match = (parent_slot_long.unsqueeze(1) == slot_grid).unsqueeze(-1).expand(-1, -1, rank).to(dtype=work_dtype)
+        weights_3d = weights_3d + parent_match
+
+    masked_proj = (proj_all * weights_3d).reshape(num_tokens, num_slots * rank)
     b_fused = lora_b.permute(1, 0, 2).reshape(out_dim, num_slots * rank)
     return F.linear(masked_proj, b_fused).to(dtype=out_dtype)
 
@@ -247,11 +256,49 @@ class QKVLoRASlotPool(nn.Module):
             torch.zeros(total_rows, self.kv_shard_size, self.rank, dtype=dtype, device=device),
             persistent=False,
         )
+        self.register_buffer(
+            "lora_rank_pos",
+            torch.zeros(total_rows, self.rank, dtype=torch.long, device=device),
+            persistent=False,
+        )
 
     def _check_slot(self, slot_id: int) -> int:
         if isinstance(slot_id, bool) or not isinstance(slot_id, int) or not (1 <= slot_id <= self.max_slots):
             raise ValueError(f"slot_id must be in [1, {self.max_slots}]; slot 0 is immutable sentinel")
         return slot_id
+
+    @torch.no_grad()
+    def ensure_rank_capacity(self, required_rank: int) -> bool:
+        req = int(required_rank)
+        if req <= 0:
+            raise ValueError("required_rank must be positive")
+        if req <= self.rank:
+            return False
+        old_r = self.rank
+        new_r = max(req, old_r * 2)
+        total_rows = self.max_slots + 1
+        dt = self.lora_a_q.dtype
+        dev = self.lora_a_q.device
+
+        new_aq = torch.zeros(total_rows, new_r, self.hidden_size, dtype=dt, device=dev)
+        new_bq = torch.zeros(total_rows, self.q_shard_size, new_r, dtype=dt, device=dev)
+        new_av = torch.zeros(total_rows, new_r, self.hidden_size, dtype=dt, device=dev)
+        new_bv = torch.zeros(total_rows, self.kv_shard_size, new_r, dtype=dt, device=dev)
+        new_pos = torch.zeros(total_rows, new_r, dtype=torch.long, device=dev)
+
+        new_aq[:, :old_r].copy_(self.lora_a_q)
+        new_bq[:, :, :old_r].copy_(self.lora_b_q)
+        new_av[:, :old_r].copy_(self.lora_a_v)
+        new_bv[:, :, :old_r].copy_(self.lora_b_v)
+        new_pos[:, :old_r].copy_(self.lora_rank_pos)
+
+        self.lora_a_q = new_aq
+        self.lora_b_q = new_bq
+        self.lora_a_v = new_av
+        self.lora_b_v = new_bv
+        self.lora_rank_pos = new_pos
+        self.rank = new_r
+        return True
 
     @torch.no_grad()
     def load_slot(
@@ -263,11 +310,13 @@ class QKVLoRASlotPool(nn.Module):
         b_v: torch.Tensor,
         *,
         scale: float = 2.0,
-    ) -> None:
+        rank_positions: Sequence[int] | torch.Tensor | None = None,
+    ) -> bool:
         valid_slot = self._check_slot(slot_id)
         r_in = int(a_q.shape[0])
-        if not (1 <= r_in <= self.rank):
-            raise ValueError(f"Adapter rank {r_in} exceeds pool max rank {self.rank}")
+        if r_in < 1:
+            raise ValueError("Adapter rank must be >= 1")
+        expanded = self.ensure_rank_capacity(r_in)
         if tuple(a_q.shape) != (r_in, self.hidden_size) or tuple(b_q.shape) != (self.q_shard_size, r_in):
             raise ValueError("Q LoRA tensor shape mismatch")
         if tuple(a_v.shape) != (r_in, self.hidden_size) or tuple(b_v.shape) != (self.kv_shard_size, r_in):
@@ -280,10 +329,17 @@ class QKVLoRASlotPool(nn.Module):
         self.lora_b_q[valid_slot, :, :r_in].copy_((b_q.float() * float(scale)).to(device=target_dev, dtype=target_dtype))
         self.lora_a_v[valid_slot, :r_in].copy_(a_v.to(device=target_dev, dtype=target_dtype))
         self.lora_b_v[valid_slot, :, :r_in].copy_((b_v.float() * float(scale)).to(device=target_dev, dtype=target_dtype))
+        if rank_positions is not None:
+            pos_t = torch.as_tensor(rank_positions, dtype=torch.long, device=target_dev)
+            if tuple(pos_t.shape) != (r_in,):
+                raise ValueError("rank_positions length must equal adapter rank")
+            self.lora_rank_pos[valid_slot, :r_in].copy_(pos_t)
         self.lora_a_q[0].zero_()
         self.lora_b_q[0].zero_()
         self.lora_a_v[0].zero_()
         self.lora_b_v[0].zero_()
+        self.lora_rank_pos[0].zero_()
+        return expanded
 
     @torch.no_grad()
     def clear_slot(self, slot_id: int) -> None:
@@ -292,6 +348,7 @@ class QKVLoRASlotPool(nn.Module):
         self.lora_b_q[valid_slot].zero_()
         self.lora_a_v[valid_slot].zero_()
         self.lora_b_v[valid_slot].zero_()
+        self.lora_rank_pos[valid_slot].zero_()
 
     @torch.no_grad()
     def load_prescaled_bf16_fast(
@@ -301,15 +358,17 @@ class QKVLoRASlotPool(nn.Module):
         b_q_pin: torch.Tensor,
         a_v_pin: torch.Tensor,
         b_v_pin: torch.Tensor,
-    ) -> None:
+    ) -> bool:
         valid_slot = self._check_slot(slot_id)
         r_in = int(a_q_pin.shape[0])
+        expanded = self.ensure_rank_capacity(r_in)
         if r_in < self.rank:
             self.clear_slot(valid_slot)
         self.lora_a_q[valid_slot, :r_in].copy_(a_q_pin, non_blocking=True)
         self.lora_b_q[valid_slot, :, :r_in].copy_(b_q_pin, non_blocking=True)
         self.lora_a_v[valid_slot, :r_in].copy_(a_v_pin, non_blocking=True)
         self.lora_b_v[valid_slot, :, :r_in].copy_(b_v_pin, non_blocking=True)
+        return expanded
 
     def apply(
         self,
@@ -317,6 +376,7 @@ class QKVLoRASlotPool(nn.Module):
         base_qkv: torch.Tensor,
         slot_ids: torch.Tensor,
         parent_slot_ids: torch.Tensor | None = None,
+        token_max_pos: torch.Tensor | None = None,
     ) -> torch.Tensor:
         orig_out_shape = base_qkv.shape
         x_flat = x.reshape(-1, self.hidden_size)
@@ -330,10 +390,24 @@ class QKVLoRASlotPool(nn.Module):
         )
 
         dq = _fused_multislot_lora_delta(
-            x_flat, self.lora_a_q, self.lora_b_q, slot_long, pslot_long, out_flat.dtype
+            x_flat,
+            self.lora_a_q,
+            self.lora_b_q,
+            slot_long,
+            pslot_long,
+            out_flat.dtype,
+            rank_pos=self.lora_rank_pos,
+            token_max_pos=token_max_pos,
         )
         dv = _fused_multislot_lora_delta(
-            x_flat, self.lora_a_v, self.lora_b_v, slot_long, pslot_long, out_flat.dtype
+            x_flat,
+            self.lora_a_v,
+            self.lora_b_v,
+            slot_long,
+            pslot_long,
+            out_flat.dtype,
+            rank_pos=self.lora_rank_pos,
+            token_max_pos=token_max_pos,
         )
 
         v_offset = self.q_shard_size + self.kv_shard_size
@@ -374,11 +448,42 @@ class LinearLoRASlotPool(nn.Module):
             torch.zeros(total_rows, self.out_features, self.rank, dtype=dtype, device=device),
             persistent=False,
         )
+        self.register_buffer(
+            "lora_rank_pos",
+            torch.zeros(total_rows, self.rank, dtype=torch.long, device=device),
+            persistent=False,
+        )
 
     def _check_slot(self, slot_id: int) -> int:
         if isinstance(slot_id, bool) or not isinstance(slot_id, int) or not (1 <= slot_id <= self.max_slots):
             raise ValueError(f"slot_id must be in [1, {self.max_slots}]; slot 0 is immutable sentinel")
         return slot_id
+
+    @torch.no_grad()
+    def ensure_rank_capacity(self, required_rank: int) -> bool:
+        req = int(required_rank)
+        if req <= 0:
+            raise ValueError("required_rank must be positive")
+        if req <= self.rank:
+            return False
+        old_r = self.rank
+        new_r = max(req, old_r * 2)
+        total_rows = self.max_slots + 1
+        dt = self.lora_a.dtype
+        dev = self.lora_a.device
+
+        new_a = torch.zeros(total_rows, new_r, self.in_features, dtype=dt, device=dev)
+        new_b = torch.zeros(total_rows, self.out_features, new_r, dtype=dt, device=dev)
+        new_pos = torch.zeros(total_rows, new_r, dtype=torch.long, device=dev)
+        new_a[:, :old_r].copy_(self.lora_a)
+        new_b[:, :, :old_r].copy_(self.lora_b)
+        new_pos[:, :old_r].copy_(self.lora_rank_pos)
+
+        self.lora_a = new_a
+        self.lora_b = new_b
+        self.lora_rank_pos = new_pos
+        self.rank = new_r
+        return True
 
     @torch.no_grad()
     def load_slot(
@@ -388,11 +493,13 @@ class LinearLoRASlotPool(nn.Module):
         mat_b: torch.Tensor,
         *,
         scale: float = 2.0,
-    ) -> None:
+        rank_positions: Sequence[int] | torch.Tensor | None = None,
+    ) -> bool:
         valid_slot = self._check_slot(slot_id)
         r_in = int(mat_a.shape[0])
-        if not (1 <= r_in <= self.rank):
-            raise ValueError(f"Adapter rank {r_in} exceeds pool max rank {self.rank}")
+        if r_in < 1:
+            raise ValueError("Adapter rank must be >= 1")
+        expanded = self.ensure_rank_capacity(r_in)
         if tuple(mat_a.shape) != (r_in, self.in_features) or tuple(mat_b.shape) != (self.out_features, r_in):
             raise ValueError("Linear LoRA tensor shape mismatch")
 
@@ -401,14 +508,22 @@ class LinearLoRASlotPool(nn.Module):
         self.clear_slot(valid_slot)
         self.lora_a[valid_slot, :r_in].copy_(mat_a.to(device=target_dev, dtype=target_dtype))
         self.lora_b[valid_slot, :, :r_in].copy_((mat_b.float() * float(scale)).to(device=target_dev, dtype=target_dtype))
+        if rank_positions is not None:
+            pos_t = torch.as_tensor(rank_positions, dtype=torch.long, device=target_dev)
+            if tuple(pos_t.shape) != (r_in,):
+                raise ValueError("rank_positions length must equal adapter rank")
+            self.lora_rank_pos[valid_slot, :r_in].copy_(pos_t)
         self.lora_a[0].zero_()
         self.lora_b[0].zero_()
+        self.lora_rank_pos[0].zero_()
+        return expanded
 
     @torch.no_grad()
     def clear_slot(self, slot_id: int) -> None:
         valid_slot = self._check_slot(slot_id)
         self.lora_a[valid_slot].zero_()
         self.lora_b[valid_slot].zero_()
+        self.lora_rank_pos[valid_slot].zero_()
 
     @torch.no_grad()
     def load_prescaled_bf16_fast(
@@ -416,13 +531,15 @@ class LinearLoRASlotPool(nn.Module):
         slot_id: int,
         a_pin: torch.Tensor,
         b_pin: torch.Tensor,
-    ) -> None:
+    ) -> bool:
         valid_slot = self._check_slot(slot_id)
         r_in = int(a_pin.shape[0])
+        expanded = self.ensure_rank_capacity(r_in)
         if r_in < self.rank:
             self.clear_slot(valid_slot)
         self.lora_a[valid_slot, :r_in].copy_(a_pin, non_blocking=True)
         self.lora_b[valid_slot, :, :r_in].copy_(b_pin, non_blocking=True)
+        return expanded
 
     def apply(
         self,
@@ -430,6 +547,7 @@ class LinearLoRASlotPool(nn.Module):
         base_out: torch.Tensor,
         slot_ids: torch.Tensor,
         parent_slot_ids: torch.Tensor | None = None,
+        token_max_pos: torch.Tensor | None = None,
     ) -> torch.Tensor:
         orig_out_shape = base_out.shape
         x_flat = x.reshape(-1, self.in_features)
@@ -442,7 +560,14 @@ class LinearLoRASlotPool(nn.Module):
             else None
         )
         delta = _fused_multislot_lora_delta(
-            x_flat, self.lora_a, self.lora_b, slot_long, pslot_long, out_flat.dtype
+            x_flat,
+            self.lora_a,
+            self.lora_b,
+            slot_long,
+            pslot_long,
+            out_flat.dtype,
+            rank_pos=self.lora_rank_pos,
+            token_max_pos=token_max_pos,
         )
         return (out_flat + delta).reshape(orig_out_shape)
 
@@ -519,12 +644,14 @@ def load_hf_lora_into_tinyvllm_slot(
     *,
     alpha: float = 16.0,
     rank: int = 8,
+    rank_positions: Sequence[int] | torch.Tensor | None = None,
 ) -> dict[str, int]:
     discovered = _discover_qkv_modules(model)
     down_map = _discover_mlp_down_modules(model)
     scale = float(alpha) / float(rank)
     loaded_bytes = 0
     mlp_layers_loaded = 0
+    any_rank_expanded = False
 
     for layer_idx, qkv_mod in discovered:
         pool = getattr(qkv_mod, "qkv_lora_pool", None)
@@ -541,7 +668,8 @@ def load_hf_lora_into_tinyvllm_slot(
         tp_rank = int(getattr(qkv_mod, "tp_rank", 0))
         b_q_shard = b_q_full.chunk(tp_size, dim=0)[tp_rank]
         b_v_shard = b_v_full.chunk(tp_size, dim=0)[tp_rank]
-        pool.load_slot(slot_id, a_q, b_q_shard, a_v, b_v_shard, scale=scale)
+        if pool.load_slot(slot_id, a_q, b_q_shard, a_v, b_v_shard, scale=scale, rank_positions=rank_positions):
+            any_rank_expanded = True
         loaded_bytes += (
             (a_q.numel() + b_q_shard.numel() + a_v.numel() + b_v_shard.numel())
             * pool.lora_a_q.element_size()
@@ -560,7 +688,8 @@ def load_hf_lora_into_tinyvllm_slot(
                     d_tp_size = int(getattr(down_mod, "tp_size", 1))
                     d_tp_rank = int(getattr(down_mod, "tp_rank", 0))
                     a_d_shard = a_d_full.chunk(d_tp_size, dim=1)[d_tp_rank]
-                    mlp_pool.load_slot(slot_id, a_d_shard, b_d, scale=scale)
+                    if mlp_pool.load_slot(slot_id, a_d_shard, b_d, scale=scale, rank_positions=rank_positions):
+                        any_rank_expanded = True
                     loaded_bytes += (a_d_shard.numel() + b_d.numel()) * mlp_pool.lora_a.element_size()
                     mlp_layers_loaded += 1
                 else:
@@ -571,6 +700,47 @@ def load_hf_lora_into_tinyvllm_slot(
         "layers_loaded": len(discovered),
         "mlp_layers_loaded": mlp_layers_loaded,
         "slot_resident_bytes": loaded_bytes,
+        "rank_expanded": any_rank_expanded,
+    }
+
+
+@torch.no_grad()
+def append_adapter_rank_slice(
+    base_adapter: dict[str, torch.Tensor],
+    *,
+    base_alpha: float,
+    base_rank: int,
+    new_slice: dict[str, torch.Tensor],
+    slice_alpha: float,
+    slice_rank: int,
+    base_rank_positions: Sequence[int] | None = None,
+    slice_position: int = 0,
+) -> dict:
+    total_rank = int(base_rank) + int(slice_rank)
+    target_scale = 2.0
+    total_alpha = target_scale * float(total_rank)
+    base_factor = (float(base_alpha) / float(base_rank)) / target_scale
+    slice_factor = (float(slice_alpha) / float(slice_rank)) / target_scale
+
+    prev_pos = [int(v) for v in base_rank_positions] if base_rank_positions is not None else [0] * int(base_rank)
+    if len(prev_pos) != int(base_rank):
+        raise ValueError("base_rank_positions length must match base_rank")
+    merged_pos = prev_pos + [int(slice_position)] * int(slice_rank)
+
+    merged: dict[str, torch.Tensor] = {}
+    prefixes = sorted({k.rsplit(".", 1)[0] for k in base_adapter.keys()})
+    for pref in prefixes:
+        a_base = base_adapter[f"{pref}.adapter_a"].detach().float()
+        b_base = base_adapter[f"{pref}.adapter_b"].detach().float() * base_factor
+        a_sl = new_slice[f"{pref}.adapter_a"].detach().float()
+        b_sl = new_slice[f"{pref}.adapter_b"].detach().float() * slice_factor
+        merged[f"{pref}.adapter_a"] = torch.cat([a_base, a_sl], dim=0).contiguous()
+        merged[f"{pref}.adapter_b"] = torch.cat([b_base, b_sl], dim=1).contiguous()
+    return {
+        "adapter": merged,
+        "rank": total_rank,
+        "alpha": total_alpha,
+        "rank_positions": merged_pos,
     }
 
 

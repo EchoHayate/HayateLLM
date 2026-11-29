@@ -1,0 +1,162 @@
+{
+  "elapsed_seconds": 426.96,
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "kind": "TEMPORAL_OVERWRITE_AND_ELASTIC_RANK_GROWTH_REPORT",
+  "problem_1_temporal_position_overwrite": {
+    "previous_shuffled_lora_baseline": {
+      "override_7_pass": "0/7",
+      "static_9_pass": "6/9",
+      "total_16_pass": "6/16"
+    },
+    "temporal_delta_overwrite_lora": {
+      "initial_day1_coordinate_7_pass": "6/7",
+      "initial_day1_coordinate_rate": 0.8571,
+      "override_7_pass": "5/7",
+      "override_7_rate": 0.7143,
+      "passed_final_ids": [
+        "EP_Q01",
+        "EP_Q03",
+        "EP_Q05",
+        "EP_Q06",
+        "EP_Q07",
+        "EP_Q08",
+        "EP_Q09",
+        "EP_Q10",
+        "EP_Q11",
+        "EP_Q12",
+        "EP_Q13",
+        "EP_Q14",
+        "EP_Q15",
+        "EP_Q16"
+      ],
+      "passed_history_ids": [
+        "HIST_Q01",
+        "HIST_Q02",
+        "HIST_Q03",
+        "HIST_Q04",
+        "HIST_Q05",
+        "HIST_Q06"
+      ],
+      "static_9_pass": "9/9",
+      "total_16_pass": "14/16",
+      "total_16_rate": 0.875
+    }
+  },
+  "problem_2_elastic_rank_scaling_48facts": {
+    "bare_base_48facts_pass": "1/48",
+    "fixed_small_rank_r1_curve": [
+      {
+        "accuracy": 0.5,
+        "bf16_lora_mib": 2.039,
+        "facts_tested": 12,
+        "passed_count": 6,
+        "per_session_recall": {
+          "SES_01_HELIOS": "6/12"
+        },
+        "rank": 1,
+        "sessions_cached": 1
+      },
+      {
+        "accuracy": 0.375,
+        "bf16_lora_mib": 2.039,
+        "facts_tested": 24,
+        "passed_count": 9,
+        "per_session_recall": {
+          "SES_01_HELIOS": "4/12",
+          "SES_02_AURORA": "5/12"
+        },
+        "rank": 1,
+        "sessions_cached": 2
+      },
+      {
+        "accuracy": 0.3333,
+        "bf16_lora_mib": 2.039,
+        "facts_tested": 36,
+        "passed_count": 12,
+        "per_session_recall": {
+          "SES_01_HELIOS": "4/12",
+          "SES_02_AURORA": "6/12",
+          "SES_03_VORTEX": "2/12"
+        },
+        "rank": 1,
+        "sessions_cached": 3
+      },
+      {
+        "accuracy": 0.375,
+        "bf16_lora_mib": 2.039,
+        "facts_tested": 48,
+        "passed_count": 18,
+        "per_session_recall": {
+          "SES_01_HELIOS": "4/12",
+          "SES_02_AURORA": "7/12",
+          "SES_03_VORTEX": "6/12",
+          "SES_04_KRONOS": "1/12"
+        },
+        "rank": 1,
+        "sessions_cached": 4
+      }
+    ],
+    "progressive_elastic_rank_r8_to_r32_curve": [
+      {
+        "accuracy": 0.8333,
+        "bf16_lora_mib": 16.312,
+        "facts_tested": 12,
+        "passed_count": 10,
+        "per_session_recall": {
+          "SES_01_HELIOS": "10/12"
+        },
+        "rank": 8,
+        "sessions_cached": 1
+      },
+      {
+        "accuracy": 0.875,
+        "bf16_lora_mib": 32.625,
+        "facts_tested": 24,
+        "passed_count": 21,
+        "per_session_recall": {
+          "SES_01_HELIOS": "11/12",
+          "SES_02_AURORA": "10/12"
+        },
+        "rank": 16,
+        "sessions_cached": 2
+      },
+      {
+        "accuracy": 0.8889,
+        "bf16_lora_mib": 48.938,
+        "facts_tested": 36,
+        "passed_count": 32,
+        "per_session_recall": {
+          "SES_01_HELIOS": "10/12",
+          "SES_02_AURORA": "11/12",
+          "SES_03_VORTEX": "11/12"
+        },
+        "rank": 24,
+        "sessions_cached": 3
+      },
+      {
+        "accuracy": 0.8542,
+        "bf16_lora_mib": 65.25,
+        "facts_tested": 48,
+        "passed_count": 41,
+        "per_session_recall": {
+          "SES_01_HELIOS": "10/12",
+          "SES_02_AURORA": "11/12",
+          "SES_03_VORTEX": "10/12",
+          "SES_04_KRONOS": "10/12"
+        },
+        "rank": 32,
+        "sessions_cached": 4
+      }
+    ],
+    "saved_elastic_adapter_shas": {
+      "r16": "5029b4bb3e377fa542981dc41778b9f1cc7e75ba4f835e0ed025d7026b3264f2",
+      "r24": "072269a462ade8f398c22723f229ecb91f03cfbfdc71d38e707955964008f491",
+      "r32": "c8ed19e024e7e2119e70bd860b61f0197aa1e3ca4baa63153f5112d74910fd55",
+      "r8": "78f0384a78843badc07230fe422f381dabb147884ef74e4634b155a413342a1b"
+    }
+  }
+}

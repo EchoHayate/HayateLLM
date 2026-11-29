@@ -1,0 +1,12 @@
+{
+  "blind_contexts_sha256": "2c0c48aca6b64a0c256bddebb2af5f59c6a43385024c4fa9263738236c64475d",
+  "dataset_version": "public_mem_v1",
+  "locomo_qa_count": 81,
+  "locomo_sessions_count": 19,
+  "longmemeval_count": 20,
+  "sealed_oracles_sha256": "7e2be0f03b61fac5fef4fea8f7237596c66d82de95c3d3534ebec19633d1beaf",
+  "sources": {
+    "LoCoMo": "snap-research/locomo (ACL 2024, conv-30, 19 chronological sessions -> 10 slices, 81 official QA items in categories 1/2/4)",
+    "LongMemEval": "xiaowu0162/longmemeval-cleaned (ICLR 2025, first 20 2-session knowledge-update items <=26k chars with s0 & s1 evidence)"
+  }
+}

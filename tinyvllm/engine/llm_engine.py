@@ -3858,6 +3858,8 @@ class LLMEngine:
         explicit_parent = int(getattr(sampling_params, "lora_parent_slot_id", 0))
         if hier_mgr is not None and explicit_slot == 0 and explicit_parent == 0:
             route_res = hier_mgr.route_prompt(self.model_runner.model, list(prompt))
+            if route_res.get("rank_expanded") and not self.model_runner.enforce_eager:
+                self._recapture_cudagraph_on_rank_growth()
             prompt = route_res["rewritten_ids"]
             if route_res["lora_slot_id"] > 0 or route_res["lora_parent_slot_id"] > 0:
                 sampling_params = SamplingParams(
@@ -3866,6 +3868,7 @@ class LLMEngine:
                     ignore_eos=sampling_params.ignore_eos,
                     lora_slot_id=int(route_res["lora_slot_id"]),
                     lora_parent_slot_id=int(route_res["lora_parent_slot_id"]),
+                    lora_max_pos=int(getattr(sampling_params, "lora_max_pos", 2147483647)),
                 )
         elif registry is not None and registry.max_slots > 0:
             rewritten_prompt, resolved_slot = registry.match_and_rewrite(
@@ -3879,7 +3882,23 @@ class LLMEngine:
                     ignore_eos=sampling_params.ignore_eos,
                     lora_slot_id=resolved_slot,
                     lora_parent_slot_id=explicit_parent,
+                    lora_max_pos=int(getattr(sampling_params, "lora_max_pos", 2147483647)),
                 )
+        slot_routers = getattr(self, "_slot_temporal_routers", None)
+        active_slot_id = int(getattr(sampling_params, "lora_slot_id", 0))
+        cur_max_pos = int(getattr(sampling_params, "lora_max_pos", 2147483647))
+        if slot_routers and active_slot_id in slot_routers and cur_max_pos == 2147483647:
+            router_obj = slot_routers[active_slot_id]
+            emb_w = self.model_runner.model.model.embed_tokens.weight
+            pred_pos, _probs = router_obj.predict_max_pos_from_token_ids(prompt, emb_w)
+            sampling_params = SamplingParams(
+                temperature=sampling_params.temperature,
+                max_tokens=sampling_params.max_tokens,
+                ignore_eos=sampling_params.ignore_eos,
+                lora_slot_id=active_slot_id,
+                lora_parent_slot_id=int(getattr(sampling_params, "lora_parent_slot_id", 0)),
+                lora_max_pos=int(pred_pos),
+            )
         seq = Sequence(prompt, sampling_params)
         runtime = getattr(
             self,
@@ -3914,6 +3933,21 @@ class LLMEngine:
             raise
         return seq.seq_id
 
+    def _recapture_cudagraph_on_rank_growth(self) -> None:
+        prev_dtype = torch.get_default_dtype()
+        model_dtype = getattr(self.model_runner.config.hf_config, "torch_dtype", prev_dtype) or prev_dtype
+        self.model_runner.graphs = {}
+        self.model_runner.graph_pool = None
+        self.model_runner.graph_vars = {}
+        gc.collect()
+        torch.cuda.empty_cache()
+        torch.set_default_dtype(model_dtype)
+        try:
+            with torch.device("cuda"):
+                self.model_runner.capture_cudagraph()
+        finally:
+            torch.set_default_dtype(prev_dtype)
+
     def register_promoted_prefix_lora(
         self,
         slot_id: int,
@@ -3924,6 +3958,8 @@ class LLMEngine:
         alpha: float = 16.0,
         rank: int = 8,
         name: str = "",
+        rank_positions=None,
+        temporal_router_state: dict | None = None,
     ) -> dict:
         if self.model_runner.config.tensor_parallel_size != 1:
             raise NotImplementedError("online register_promoted_prefix_lora currently supports TP=1")
@@ -3933,7 +3969,20 @@ class LLMEngine:
             adapter_tensors,
             alpha=alpha,
             rank=rank,
+            rank_positions=rank_positions,
         )
+        if receipt.get("rank_expanded") and not self.model_runner.enforce_eager:
+            self._recapture_cudagraph_on_rank_growth()
+        if not hasattr(self, "_slot_temporal_routers"):
+            self._slot_temporal_routers = {}
+        if temporal_router_state is not None:
+            from tinyvllm.lora.temporal_router import TemporalPositionalSliceRouter
+
+            self._slot_temporal_routers[int(slot_id)] = TemporalPositionalSliceRouter.from_exported_state(
+                temporal_router_state, device="cuda"
+            )
+        else:
+            self._slot_temporal_routers.pop(int(slot_id), None)
         if long_prefix_ids is not None:
             self.prefix_lora_registry.register_promoted_prefix(
                 slot_id,
@@ -3966,6 +4015,8 @@ class LLMEngine:
             alpha=alpha,
             rank=rank,
         )
+        if receipt.get("rank_expanded") and not self.model_runner.enforce_eager:
+            self._recapture_cudagraph_on_rank_growth()
         self.prefix_lora_registry.register_template_prefix(
             slot_id,
             head_anchor_ids,
@@ -3979,6 +4030,8 @@ class LLMEngine:
 
     def clear_promoted_prefix_lora(self, slot_id: int) -> None:
         self.prefix_lora_registry.unregister_slot(slot_id)
+        if hasattr(self, "_slot_temporal_routers"):
+            self._slot_temporal_routers.pop(int(slot_id), None)
         clear_tinyvllm_lora_slot(self.model_runner.model, slot_id)
 
     def enable_hierarchical_parametric_cache(

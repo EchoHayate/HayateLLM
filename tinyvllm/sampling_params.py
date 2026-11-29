@@ -11,3 +11,4 @@ class SamplingParams:
     ignore_eos: bool = False
     lora_slot_id: int = 0
     lora_parent_slot_id: int = 0
+    lora_max_pos: int = 2147483647

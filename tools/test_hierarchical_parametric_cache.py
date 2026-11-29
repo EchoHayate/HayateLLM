@@ -23,6 +23,7 @@ if "tinyvllm" not in sys.modules:
 from tinyvllm.lora import (
     HierarchicalParametricCacheManager,
     PrefixLoRARegistry,
+    append_adapter_rank_slice,
     install_mlp_down_lora_pools,
     install_qkv_lora_pools,
     load_hf_lora_into_tinyvllm_slot,
@@ -193,6 +194,171 @@ class HierarchicalParametricCacheUnitTests(unittest.TestCase):
             self.assertEqual(r_c["rewritten_ids"], [30, 88])
             self.assertEqual(mgr.entry_tier("tenant_c"), "L0_GPU")
             self.assertGreaterEqual(mgr.stats()["l0_to_l2_evictions"], 1)
+
+    def test_elastic_dynamic_rank_expansion_preserves_existing_slots_and_grows(self):
+        mini = _make_mini_model()
+        install_qkv_lora_pools(mini, max_slots=3, rank=4)
+        install_mlp_down_lora_pools(mini, max_slots=3, rank=4)
+        self.assertEqual(mini.model.layers[0].self_attn.qkv_proj.qkv_lora_pool.rank, 4)
+
+        ad_slot1_r4 = _rand_adapter(rank=4, include_mlp=True, seed=301)
+        load_hf_lora_into_tinyvllm_slot(mini, 1, ad_slot1_r4, alpha=8.0, rank=4)
+
+        x_qkv = torch.randn(2, 16, dtype=torch.float32)
+        x_mlp = torch.randn(2, 32, dtype=torch.float32)
+        try:
+            set_context(True, lora_token_slot_ids=torch.tensor([1, 0], dtype=torch.int64))
+            before_qkv_s1 = mini.model.layers[0].self_attn.qkv_proj(x_qkv)[0].clone()
+            before_mlp_s1 = mini.model.layers[0].mlp.down_proj(x_mlp)[0].clone()
+        finally:
+            reset_context()
+
+        ad_slot2_r12 = _rand_adapter(rank=12, include_mlp=True, seed=302)
+        receipt_r12 = load_hf_lora_into_tinyvllm_slot(mini, 2, ad_slot2_r12, alpha=24.0, rank=12)
+        self.assertTrue(receipt_r12["rank_expanded"])
+        self.assertGreaterEqual(mini.model.layers[0].self_attn.qkv_proj.qkv_lora_pool.rank, 12)
+        self.assertGreaterEqual(mini.model.layers[0].mlp.down_proj.mlp_lora_pool.rank, 12)
+
+        delta_slice_r8 = _rand_adapter(rank=8, include_mlp=True, seed=303)
+        grown_r20 = append_adapter_rank_slice(
+            ad_slot2_r12, base_alpha=24.0, base_rank=12,
+            new_slice=delta_slice_r8, slice_alpha=16.0, slice_rank=8,
+        )
+        load_hf_lora_into_tinyvllm_slot(mini, 2, grown_r20["adapter"], alpha=grown_r20["alpha"], rank=grown_r20["rank"])
+        self.assertGreaterEqual(mini.model.layers[0].self_attn.qkv_proj.qkv_lora_pool.rank, 20)
+
+        try:
+            set_context(True, lora_token_slot_ids=torch.tensor([1, 2], dtype=torch.int64))
+            after_qkv = mini.model.layers[0].self_attn.qkv_proj(x_qkv)
+            after_mlp = mini.model.layers[0].mlp.down_proj(x_mlp)
+        finally:
+            reset_context()
+
+        self.assertTrue(torch.allclose(after_qkv[0], before_qkv_s1, atol=1e-5))
+        self.assertTrue(torch.allclose(after_mlp[0], before_mlp_s1, atol=1e-5))
+
+    def test_temporal_positional_rank_slices_and_router_roundtrip(self):
+        import io
+        import pickle
+        from tinyvllm.lora import TemporalPositionalSliceRouter
+
+        mini = _make_mini_model()
+        install_qkv_lora_pools(mini, max_slots=2, rank=4)
+        install_mlp_down_lora_pools(mini, max_slots=2, rank=4)
+
+        sl_10 = _rand_adapter(rank=4, include_mlp=True, seed=401)
+        sl_18 = _rand_adapter(rank=4, include_mlp=True, seed=402)
+        sl_24 = _rand_adapter(rank=4, include_mlp=True, seed=403)
+
+        g_18 = append_adapter_rank_slice(
+            sl_10,
+            base_alpha=8.0,
+            base_rank=4,
+            new_slice=sl_18,
+            slice_alpha=8.0,
+            slice_rank=4,
+            base_rank_positions=[10] * 4,
+            slice_position=18,
+        )
+        g_24 = append_adapter_rank_slice(
+            g_18["adapter"],
+            base_alpha=g_18["alpha"],
+            base_rank=g_18["rank"],
+            new_slice=sl_24,
+            slice_alpha=8.0,
+            slice_rank=4,
+            base_rank_positions=g_18["rank_positions"],
+            slice_position=24,
+        )
+        self.assertEqual(g_24["rank_positions"], [10] * 4 + [18] * 4 + [24] * 4)
+        load_hf_lora_into_tinyvllm_slot(
+            mini,
+            1,
+            g_24["adapter"],
+            alpha=g_24["alpha"],
+            rank=g_24["rank"],
+            rank_positions=g_24["rank_positions"],
+        )
+
+        x_qkv = torch.randn(4, 16, dtype=torch.float32)
+        x_mlp = torch.randn(4, 32, dtype=torch.float32)
+        base_qkv = mini.model.layers[0].self_attn.qkv_proj(x_qkv)
+        base_mlp = mini.model.layers[0].mlp.down_proj(x_mlp)
+
+        try:
+            set_context(
+                True,
+                lora_token_slot_ids=torch.tensor([0, 1, 1, 1], dtype=torch.int64),
+                lora_token_max_pos=torch.tensor([24, 10, 18, 24], dtype=torch.int64),
+            )
+            out_qkv = mini.model.layers[0].self_attn.qkv_proj(x_qkv)
+            out_mlp = mini.model.layers[0].mlp.down_proj(x_mlp)
+        finally:
+            reset_context()
+
+        self.assertTrue(torch.equal(out_qkv[0], base_qkv[0]))
+        self.assertTrue(torch.equal(out_mlp[0], base_mlp[0]))
+
+        def _dq(sl, row_i):
+            return 2.0 * (x_qkv[row_i] @ sl["model.layers.0.self_attn.q_proj.adapter_a"].t() @ sl["model.layers.0.self_attn.q_proj.adapter_b"].t())
+
+        def _dm(sl, row_i):
+            return 2.0 * (x_mlp[row_i] @ sl["model.layers.0.mlp.down_proj.adapter_a"].t() @ sl["model.layers.0.mlp.down_proj.adapter_b"].t())
+
+        self.assertTrue(torch.allclose(out_qkv[1, :16], base_qkv[1, :16] + _dq(sl_10, 1), atol=1e-5))
+        self.assertTrue(torch.allclose(out_qkv[2, :16], base_qkv[2, :16] + _dq(sl_10, 2) + _dq(sl_18, 2), atol=1e-5))
+        self.assertTrue(torch.allclose(out_qkv[3, :16], base_qkv[3, :16] + _dq(sl_10, 3) + _dq(sl_18, 3) + _dq(sl_24, 3), atol=1e-5))
+
+        self.assertTrue(torch.allclose(out_mlp[1], base_mlp[1] + _dm(sl_10, 1), atol=1e-5))
+        self.assertTrue(torch.allclose(out_mlp[2], base_mlp[2] + _dm(sl_10, 2) + _dm(sl_18, 2), atol=1e-5))
+        self.assertTrue(torch.allclose(out_mlp[3], base_mlp[3] + _dm(sl_10, 3) + _dm(sl_18, 3) + _dm(sl_24, 3), atol=1e-5))
+
+        seq = Sequence([1, 2, 3], SamplingParams(temperature=0.0, max_tokens=8, lora_slot_id=1, lora_max_pos=18))
+        unpickled = pickle.loads(pickle.dumps(seq))
+        self.assertEqual(unpickled.lora_slot_id, 1)
+        self.assertEqual(unpickled.lora_max_pos, 18)
+
+        router = TemporalPositionalSliceRouter(hidden_size=16, slice_positions=[10, 18, 24], proj_dim=32, pe_dim=16)
+        emb_w = torch.randn(64, 16)
+        buf = io.BytesIO()
+        torch.save(router.export_state(), buf)
+        reloaded_payload = torch.load(io.BytesIO(buf.getvalue()), map_location="cpu", weights_only=True)
+        router_2 = TemporalPositionalSliceRouter.from_exported_state(reloaded_payload)
+        p1, pr1 = router.predict_max_pos_from_token_ids([3, 7, 11, 15], emb_w)
+        p2, pr2 = router_2.predict_max_pos_from_token_ids([3, 7, 11, 15], emb_w)
+        self.assertEqual(p1, p2)
+        self.assertEqual(pr1, pr2)
+
+    def test_slack_bounded_coserving_distiller_interleaved_lifecycle(self):
+        from tinyvllm.lora import SlackBoundedCoServingDistiller
+
+        steps_seen = []
+
+        def _step_fn(idx: int) -> float:
+            steps_seen.append(idx)
+            return 1.0 / float(idx + 1)
+
+        def _export_fn() -> dict:
+            return _rand_adapter(rank=4, include_mlp=True, seed=505)
+
+        distiller = SlackBoundedCoServingDistiller(
+            total_steps=5,
+            step_fn=_step_fn,
+            export_fn=_export_fn,
+            rank=4,
+            alpha=8.0,
+            device="cpu",
+        )
+        self.assertFalse(distiller.is_ready)
+        r1 = distiller.run_slack_microsteps(max_microsteps=2, max_slack_ms=500.0)
+        self.assertEqual(r1["steps_executed"], 2)
+        self.assertFalse(r1["just_finished"])
+        r2 = distiller.run_slack_microsteps(max_microsteps=3, max_slack_ms=500.0)
+        self.assertTrue(r2["just_finished"])
+        self.assertTrue(distiller.is_ready)
+        self.assertEqual(steps_seen, [0, 1, 2, 3, 4])
+        exported = distiller.get_exported_adapter()
+        self.assertIn("model.layers.0.mlp.down_proj.adapter_a", exported)
 
 
 if __name__ == "__main__":

@@ -10,23 +10,26 @@ TinyLLMForge 是一个用 PyTorch 和 Triton 写的 LLM 推理引擎，起步参
 - **Runtime** — Paged KV cache、自动前缀复用、chunked prefill、混合调度、tensor parallel。
 - **Decoding** — CUDA Graph、Exact Greedy Decode Burst、n-gram / SAM / learned draft。
 - **Attention** — Quest 动态选块、Triton fused scoring、blockwise attention。
-- **Memory** — 权重与 KV cache 量化、A8 / SmoothQuant、CPU offload、KV staging、多槽位 Prefix-to-LoRA 参数化前缀卸载。
+- **Memory** — 权重与 KV cache 量化、A8 / SmoothQuant、CPU offload、KV staging、`L0–L3` 分级弹性时序 Prefix-to-LoRA 参数化缓存。
 
 ## Spotlight
 
-### 参数化前缀缓存（Prefix-to-LoRA）与信息论边界
+### 分级弹性时序参数化缓存（`L0–L3` Prefix-to-LoRA）与信息论边界
 
-自动前缀复用（APC）省掉了重复 prefill，但 decode 每生成一个新 token 仍需从 HBM 扫描数千 token 的共享前缀 KV；高并发下容易打满显存带宽甚至触发 OOM，多业务长前缀并存也会迅速耗尽块池。
+自动前缀复用（APC）省掉了重复 prefill，但 decode 每生成一个新 token 仍需从 HBM 扫描数千 token 的共享前缀 KV；高并发下容易打满显存带宽甚至触发 OOM，多租户长会话并存也会迅速耗尽块池。
 
-这里把高频复用的 `3K–4.5K` token 规则/示范前缀离线蒸馏进 `7.31–32.62 MiB` 的 BF16 LoRA 槽位：`LLMEngine` 在入口通过最长前缀或双锚点模板匹配剥离静态长前缀（保留动态日期、会话头等可变字段），`QKVParallelLinear` 与 `mlp.down_proj` 在同一套静态 CUDA Graph 内按 token 槽位并行叠加旁路更新（兼容 `rank=8` 与 `rank=16` 同图混跑）。训练侧用无关轨迹全词表 KL 散度把参数更新锁死在通用能力的零空间内，并对语法脚手架清零硬标签损失，`4×4` 跨领域交叉挂载下 `136/136` 次异构请求实现 `0.0%` 格式污染。
+这里把高频复用的规则前缀、父子模块文档与已冷却历史会话蒸馏进 `2.19–81.56 MiB` 的 BF16 LoRA 槽位，并与原生 Paged KV 组成四级分层体系（`L1 Paged KV → L0 GPU 槽位池 ↔ L2 预缩放锁页 DRAM ↔ L3 NVMe`）：
+- **运行时融合与弹性扩容**：零显存膨胀融合算子将 `65K` token 大预填充中间缓冲从 `48 GiB` 压至 `12 MiB`，同一套静态 CUDA Graph 同时支持父子双槽位叠加（`Root + Child`）与按轮次坐标 `lora_rank_pos` 的多时间切面混合解码；槽位池支持几何倍增在线无损扩秩（`r = 4 → 8 → 16 → 32` 自动重绑 CUDA Graph），后台 `SharedWeightQwen3CoDistiller` 与前台引擎零拷贝共享同一份底座权重穿插微步蒸馏。
+- **因果时序分片消除多轮改口干涉**：按时间阶段冻结前序低秩切片、仅在新增秩通道上训练状态跃迁残差并配合正弦时间门控截断 $\tau_r \le \hat{\tau}(q)$，既解决静态权重下新旧设定叠加抵消的问题，又不销毁早期历史状态。
 
 这套机制有清晰的信息论与系统边界：
-- **有损缓存区（`≤` 原长提示词）**：对单段固定上下文做纯 KL 蒸馏受数据处理不等式约束，本质是有损参数化近似，理论精度上限不超过原长提示词。它的工程价值不在 `2×–3×` 温和压缩区（该区间免训练 `INT8 KV` 即可无损覆盖），而在 **`10×–60×` 极致显存压缩与缩短序列加速区**——在 `10×` 压缩档位下，免训练静态稀疏驱逐（`SnapKV-10%`）在多分支合同规范上跌至 `2.5%`（`1/40`），而结合约 `75` token 高熵数字残差表的密集编译 LoRA 保持了 `17×` 于后者的严格通过率与 `3.8×` 推理提速。
-- **跨入自进化的条件（`>` 单次长提示词）**：只有引入 **`Pass@K` 沙箱验真筛选**（向权重注入外部裁判提供的淘汰比特）或 **超上下文窗口规模的持续历史经验累积**（注入单次窗口装不下、塞进去反而引发注意力稀释的历史经验比特），参数化权重才能突破单次长提示词上限，从“省显存的有损 Cache”变成“持续自进化记忆”。
+- **有损缓存区与适用分工**：单段上下文纯 KL 蒸馏受数据处理不等式约束，工程价值集中在 **`10×–60×` 显存压缩与缩短序列加速区**（`2×–3×` 温和压缩直接用 `INT8 KV` 即可）。在结构化规则与公开 `LongMemEval` 状态更新任务上显著优于 `SnapKV`、稠密 `RAG` 与指数衰减式 LoRA；但在公开 `LoCoMo` 跨月细碎日常闲聊的具体日期原话召回上不及原文片段检索，因此热窗口与细碎漫谈仍应留在 `L1` Paged KV。
+- **跨入自进化的条件（`>` 单次长提示词）**：只有引入 **`Pass@K` 沙箱验真筛选**（向权重注入外部裁判提供的淘汰比特）或 **超上下文窗口规模的持续历史经验累积**，参数化权重才能突破单次长提示词上限。
 
 [运行时实现](tinyvllm/lora/prefix_lora_manager.py) ·
-[代码域消融](experiments/lora_necessity/20261126-hybrid-diff-csd-results.md) ·
-[跨领域与帕累托报告](experiments/cross_domain_prefix_lora/20261126-six-vulnerabilities-resolution-report.md)
+[分级缓存与零拷贝合流](tinyvllm/lora/hierarchical_cache.py) ·
+[时序分片与扩秩报告](experiments/hierarchical_cache_bench/20261128-temporal-overwrite-and-elastic-rank-results.md) ·
+[公开基准双家族盲测报告](experiments/hierarchical_cache_bench/20261129-publication-closure-public-benchmarks-and-coserving-results.md)
 
 ### Decode Burst
 
@@ -69,6 +72,9 @@ needle 召回达到 96.7%。相关配置和中间失败结果都留在
 | **Prefix-to-LoRA (4 领域多槽位)** | Qwen3-8B · tinyvllm CUDA Graph · 32 并发 (代码/医/法/通用) | 相对 3 领域 Warm APC，峰值 Paged KV 块 **−39.8%**（省 **1.30 GiB**），吞吐 **+4.66%**，跨界污染 **0/136** |
 | **Prefix-to-LoRA (公开 BBH)** | Qwen3-0.6B / 8B · N=120 × 3 seeds · 12-shot CoT 蒸馏 | 0.6B：**9.2%** (0-shot) → **50.0%±0.8%** (`p<2e-11`，超长提示词 **48.3%**）；8B：**13.3%** → **62.5%±3.0%** (`p<5e-15`) |
 | **KV 压缩帕累托对照** | Qwen3-8B · N=40 合同规则 · ~10× 显存压缩档位 | 同为 ~50 MiB 驻留与 ~14.5s 耗时，`SnapKV-10%` **2.5% (1/40)** → `LoRA+微残差` **42.5% (17/40)** |
+| **时序分片与在线动态扩秩** | Qwen3-8B · tinyvllm 单槽 CUDA Graph · 24 轮改口 / 4 会话 48 事实 | 7 道中途改口 **0/7 → 7/7**，三时间切面 29 问并发 **96.6% (28/29)**；4 会话固定 `r=1` **37.5%** → 渐进扩秩 `r=8→32` **85.4% (41/48)** |
+| **公开 LongMemEval 全集盲测** | Llama-3.1-8B / Qwen3-8B · ICLR'25 全量 78 段状态更新 (148 问/模型) | Llama-3.1 最新态 **67.9%** vs RAG **37.2%** (`p=1.8e-4`)，首会话保留 **70.0%** vs 衰减 LoRA **10.0%** (`p=5.1e-12`)；Qwen3 双切面 **45.3%** vs RAG **29.1%** |
+| **L0–L3 多租户换页与合流** | Qwen3-8B · A100 · 11.6K 上下文 81 请求切换 / 160 请求同卡合流 | 单会话状态 **1632.6 → 81.6 MiB (−95%)**，吞吐 **2.45 req/s**（官方 `vLLM v0.11.2` 冷驱逐 **0.86**、`LMCache` 换页 **1.23**、RAG **1.42**）；异步微步合流消除 **1.93×** 停机尖峰 |
 
 <details>
 <summary>测试条件、代价和没通过的实验</summary>
@@ -87,9 +93,10 @@ needle 召回达到 96.7%。相关配置和中间失败结果都留在
   但短题干上同机制题召回率仅 25.0%（3/12），已放弃并改走训练期 KL 零空间约束；
   ② 将 `~1e-4` 量级的 $\Delta W$ 原地合并回 BF16 底座权重会被 7-bit 尾数吞噬（代码集 `8/24 → 6/24`），
   因此运行时保留独立 BF16 `(A, B)` 走旁路计算；③ 开启 Warm APC 时离线蒸馏一块 LoRA 需约 2 分钟，
-  低并发单请求需万次级复用才摊平训练耗时，一次性冷启动长文档仍应直接走 KV cache。
+  低并发单请求需万次级复用才摊平训练耗时，一次性冷启动长文档仍应直接走 KV cache；④ 在公开 `LoCoMo` 11.6K 日常闲聊的细碎单次日期问答上，轻量 `r=4`/片自蒸馏（`17.3%`）不及原文检索 `RAG Top-2`（`30.9%`）；单租户 100% 命中 HBM `L1` 前缀缓存时需约 `243` 次查询才收回单切片 `4.49s` 蒸馏算力（多租户换页下 `6–15` 次回本）。
   [记录](experiments/lora_necessity/20261125-hybrid-mlp-and-kv-serving-results.md) ·
-  [六大边界闭环](experiments/cross_domain_prefix_lora/20261126-six-vulnerabilities-resolution-report.md)
+  [六大边界闭环](experiments/cross_domain_prefix_lora/20261126-six-vulnerabilities-resolution-report.md) ·
+  [全流程实验编年史](docs/2026-11-29-parametric-cache-full-experiment-chronicle.md)
 - **Cohort Burst**：多请求版本在正式负载下出现输出不一致和尾延迟回归，未通过。
   [复盘](artifacts/slo_cohort_burst/20260914-canonical-960fde15-r1/final_bundle/report.md)
 - **推测解码**：提案、验证、接受前缀提交和拒绝后缀回滚已有实现；adaptive n-gram、
