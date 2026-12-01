@@ -1,9 +1,9 @@
-# TinyLLMForge
+# HayateLLM
 
-TinyLLMForge 是一个用 PyTorch 和 Triton 写的 LLM 推理引擎，起步参考
+HayateLLM 是一个用 PyTorch 和 Triton 写的 LLM 推理引擎，起步参考
 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)。
-主要在 Qwen3-0.6B / 8B 上做实验：从分页 KV cache 和多卡推理，到量化、
-稀疏 attention，再到连续多步 decode。Qwen3.5 的混合状态与 MTP 也有单独的实验路径。
+主要在 Qwen3-0.6B / 8B 与 Llama-3.1-8B 上做实验：从分页 KV cache 和多卡推理，到量化、
+稀疏 attention、连续多步 decode，再到 `L0–L3` 分级时序参数化缓存。Qwen3.5 的混合状态与 MTP 也有单独的实验路径。
 
 ## Features
 
