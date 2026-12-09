@@ -1,0 +1,61 @@
+{
+  "bbh_n120_symbolic_reasoning": {
+    "0_shot_base_acc": 0.375,
+    "0_shot_base_pass": "45/120",
+    "12_shot_full_kv_acc": 0.675,
+    "12_shot_full_kv_pass": "81/120",
+    "compression_vs_full_kv": 10.67,
+    "full_kv_prefix_mib": 136.03,
+    "hitep_moe_shared_attn_r8_acc": 0.65,
+    "hitep_moe_shared_attn_r8_pass": "78/120",
+    "mcnemar_lora_vs_base": {
+      "a_only": 34,
+      "b_only": 1,
+      "two_sided_p": 2.0954757928848267e-09
+    },
+    "moe_lora_r8_mib": 12.75
+  },
+  "download_seconds": 0.0,
+  "eval_elapsed_seconds": 4264.56,
+  "kind": "QWEN3_30B_A3B_MOE_128EXPERT_SCALING_REPORT",
+  "longmemeval_ku20_moe_temporal_override": {
+    "bare": {
+      "combined_acc": 0.225,
+      "init_s1_acc": 0.2,
+      "init_s1_pass": "4/20",
+      "latest_20_acc": 0.25,
+      "latest_20_pass": "5/20"
+    },
+    "bge_large_top2": {
+      "combined_acc": 0.55,
+      "init_s1_acc": 0.65,
+      "init_s1_pass": "13/20",
+      "latest_20_acc": 0.45,
+      "latest_20_pass": "9/20"
+    },
+    "decay_lora_r8": {
+      "combined_acc": 0.3,
+      "init_s1_acc": 0.35,
+      "init_s1_pass": "7/20",
+      "latest_20_acc": 0.25,
+      "latest_20_pass": "5/20"
+    },
+    "full_kv": {
+      "combined_acc": 0.65,
+      "init_s1_acc": 0.5,
+      "init_s1_pass": "10/20",
+      "latest_20_acc": 0.8,
+      "latest_20_pass": "16/20"
+    },
+    "hitep_moe_sliced": {
+      "combined_acc": 0.25,
+      "init_s1_acc": 0.35,
+      "init_s1_pass": "7/20",
+      "latest_20_acc": 0.15,
+      "latest_20_pass": "3/20"
+    }
+  },
+  "lora_attachment": "Shared Attention Only (q_proj, k_proj, v_proj, o_proj; all 128 routed FFN experts per layer 100% frozen)",
+  "model_architecture": "Qwen3MoeForCausalLM (30.5B total params, 3.3B active/token, 48 layers, 128 routed experts, top-8 routing)",
+  "ssh_wall_seconds": 4270.17
+}

@@ -2519,15 +2519,24 @@ class ModelRunner:
         if config.cpu_offload:
             apply_cpu_offload(self.model, config.cpu_offload_num_layers)
         if getattr(config, "prefix_lora_max_slots", 0) > 0:
-            from tinyvllm.lora import install_mlp_down_lora_pools, install_qkv_lora_pools
+            from tinyvllm.lora import (
+                install_full_7module_lora_pools,
+                install_mlp_down_lora_pools,
+                install_qkv_lora_pools,
+            )
             max_slots_cfg = int(config.prefix_lora_max_slots)
             max_rank_cfg = int(getattr(config, "prefix_lora_rank", 8))
+            full_7mod = bool(getattr(config, "prefix_lora_enable_full_kv_mlp", False))
             install_qkv_lora_pools(
                 self.model,
                 max_slots_cfg,
                 max_rank_cfg,
+                enable_k_lora=full_7mod,
             )
-            if bool(getattr(config, "prefix_lora_enable_mlp", False)):
+            if full_7mod:
+                install_mlp_down_lora_pools(self.model, max_slots_cfg, max_rank_cfg)
+                install_full_7module_lora_pools(self.model, max_slots_cfg, max_rank_cfg)
+            elif bool(getattr(config, "prefix_lora_enable_mlp", False)):
                 install_mlp_down_lora_pools(
                     self.model,
                     max_slots_cfg,

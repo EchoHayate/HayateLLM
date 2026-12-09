@@ -255,6 +255,98 @@ class PrefixLoRARuntimeUnitTests(unittest.TestCase):
         self.assertEqual(slot_miss, 0)
         self.assertEqual(rew_miss, too_long_var)
 
+    def test_full_7module_gate_up_o_k_and_3module_heterogeneous_coresidency(self):
+        from tinyvllm.layers.linear import MergedColumnParallelLinear
+        from tinyvllm.lora import install_full_7module_lora_pools
+
+        class MiniFull7Decoder(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.model = nn.Module()
+                layer = nn.Module()
+                layer.self_attn = nn.Module()
+                layer.self_attn.qkv_proj = QKVParallelLinear(16, 8, 2, 1, bias=False)
+                layer.self_attn.o_proj = RowParallelLinear(16, 16, bias=False)
+                layer.mlp = nn.Module()
+                layer.mlp.gate_up_proj = MergedColumnParallelLinear(16, [32, 32], bias=False)
+                layer.mlp.down_proj = RowParallelLinear(32, 16, bias=False)
+                self.model.layers = nn.ModuleList([layer])
+
+        torch.manual_seed(77)
+        with mock.patch("torch.distributed.get_world_size", return_value=1), mock.patch(
+            "torch.distributed.get_rank", return_value=0
+        ):
+            mini = MiniFull7Decoder().to(dtype=torch.float32)
+
+        for p in mini.parameters():
+            nn.init.normal_(p, std=0.04)
+
+        install_qkv_lora_pools(mini, max_slots=2, rank=4, enable_k_lora=True)
+        install_mlp_down_lora_pools(mini, max_slots=2, rank=4)
+        install_full_7module_lora_pools(mini, max_slots=2, rank=4)
+
+        slot1_light_3mod = {
+            "model.layers.0.self_attn.q_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.self_attn.q_proj.adapter_b": torch.randn(16, 4) * 0.1,
+            "model.layers.0.self_attn.v_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.self_attn.v_proj.adapter_b": torch.randn(8, 4) * 0.1,
+            "model.layers.0.mlp.down_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.mlp.down_proj.adapter_b": torch.randn(16, 4) * 0.1,
+        }
+        load_hf_lora_into_tinyvllm_slot(mini, 1, slot1_light_3mod, alpha=8.0, rank=4)
+
+        slot2_full_7mod = {
+            "model.layers.0.self_attn.q_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.self_attn.q_proj.adapter_b": torch.randn(16, 4) * 0.1,
+            "model.layers.0.self_attn.k_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.self_attn.k_proj.adapter_b": torch.randn(8, 4) * 0.1,
+            "model.layers.0.self_attn.v_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.self_attn.v_proj.adapter_b": torch.randn(8, 4) * 0.1,
+            "model.layers.0.self_attn.o_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.self_attn.o_proj.adapter_b": torch.randn(16, 4) * 0.1,
+            "model.layers.0.mlp.gate_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.mlp.gate_proj.adapter_b": torch.randn(32, 4) * 0.1,
+            "model.layers.0.mlp.up_proj.adapter_a": torch.randn(4, 16) * 0.1,
+            "model.layers.0.mlp.up_proj.adapter_b": torch.randn(32, 4) * 0.1,
+            "model.layers.0.mlp.down_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.mlp.down_proj.adapter_b": torch.randn(16, 4) * 0.1,
+        }
+        load_hf_lora_into_tinyvllm_slot(mini, 2, slot2_full_7mod, alpha=8.0, rank=4)
+
+        x_h = torch.randn(3, 16, dtype=torch.float32)
+        lyr = mini.model.layers[0]
+        reset_context()
+        base_qkv = lyr.self_attn.qkv_proj(x_h)
+        base_o = lyr.self_attn.o_proj(x_h)
+        base_gu = lyr.mlp.gate_up_proj(x_h)
+
+        with mock.patch("torch.distributed.get_world_size", return_value=1):
+            try:
+                set_context(True, lora_token_slot_ids=torch.tensor([0, 1, 2], dtype=torch.int64))
+                m_qkv = lyr.self_attn.qkv_proj(x_h)
+                m_o = lyr.self_attn.o_proj(x_h)
+                m_gu = lyr.mlp.gate_up_proj(x_h)
+            finally:
+                reset_context()
+
+        self.assertTrue(torch.equal(m_qkv[0], base_qkv[0]))
+        self.assertTrue(torch.equal(m_o[0], base_o[0]))
+        self.assertTrue(torch.equal(m_gu[0], base_gu[0]))
+
+        self.assertTrue(torch.equal(m_qkv[1, 16:24], base_qkv[1, 16:24]))
+        self.assertTrue(torch.equal(m_o[1], base_o[1]))
+        self.assertTrue(torch.equal(m_gu[1], base_gu[1]))
+
+        exp_dk = 2.0 * (x_h[2] @ slot2_full_7mod["model.layers.0.self_attn.k_proj.adapter_a"].t() @ slot2_full_7mod["model.layers.0.self_attn.k_proj.adapter_b"].t())
+        exp_do = 2.0 * (x_h[2] @ slot2_full_7mod["model.layers.0.self_attn.o_proj.adapter_a"].t() @ slot2_full_7mod["model.layers.0.self_attn.o_proj.adapter_b"].t())
+        exp_dg = 2.0 * (x_h[2] @ slot2_full_7mod["model.layers.0.mlp.gate_proj.adapter_a"].t() @ slot2_full_7mod["model.layers.0.mlp.gate_proj.adapter_b"].t())
+        exp_du = 2.0 * (x_h[2] @ slot2_full_7mod["model.layers.0.mlp.up_proj.adapter_a"].t() @ slot2_full_7mod["model.layers.0.mlp.up_proj.adapter_b"].t())
+
+        self.assertTrue(torch.allclose(m_qkv[2, 16:24], base_qkv[2, 16:24] + exp_dk, atol=1e-5))
+        self.assertTrue(torch.allclose(m_o[2], base_o[2] + exp_do, atol=1e-5))
+        self.assertTrue(torch.allclose(m_gu[2, :32], base_gu[2, :32] + exp_dg, atol=1e-5))
+        self.assertTrue(torch.allclose(m_gu[2, 32:], base_gu[2, 32:] + exp_du, atol=1e-5))
+
 
 if __name__ == "__main__":
     unittest.main()

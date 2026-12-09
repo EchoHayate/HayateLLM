@@ -1,0 +1,289 @@
+{
+  "1_med_triage_n16": {
+    "arms": {
+      "1_full_bf16_kv_no_lora": {
+        "compression_vs_full_kv": 1.0,
+        "eval_wall_seconds": 37.16,
+        "field_accuracy": 0.6625,
+        "per_tenant_state_mib": 614.67,
+        "strict_pass": "7/16",
+        "strict_pass_rate": 0.4375
+      },
+      "2_bare_base_plus_surprise_needle_no_lora": {
+        "compression_vs_full_kv": 11.88,
+        "eval_wall_seconds": 4.78,
+        "field_accuracy": 0.15,
+        "per_tenant_state_mib": 51.75,
+        "strict_pass": "0/16",
+        "strict_pass_rate": 0.0
+      },
+      "3_pure_lora_0_needle": {
+        "compression_vs_full_kv": 7.38,
+        "eval_wall_seconds": 10.83,
+        "field_accuracy": 0.4,
+        "per_tenant_state_mib": 83.25,
+        "strict_pass": "2/16",
+        "strict_pass_rate": 0.125
+      },
+      "4_surprise_needle_kv_plus_lora": {
+        "compression_vs_full_kv": 4.55,
+        "eval_wall_seconds": 11.97,
+        "field_accuracy": 0.425,
+        "per_tenant_state_mib": 135.0,
+        "strict_pass": "1/16",
+        "strict_pass_rate": 0.0625
+      }
+    },
+    "domain": "med_triage",
+    "original_manual_tokens": 2207,
+    "seed": 42,
+    "surprise_needle_keep_ratio": 0.1599,
+    "surprise_needle_preview": "SECTION 1. EFFECTIVE RENAL TIER DETERMINATION (`renal_tier`)\nrenal tiers (`R1_NORMAL`, `R2_MILD`, `R3_MOD`, `R4_SEVERE`) using the exact step order:\n  Step 1A (Acute Kidney Injury Override):\nSECTION 2. INSTITUTIONAL SINGLE-DOSE MILLIGRAM TABLE (`dose_mg`)\nWhen a regimen is dispensed (either the orig",
+    "surprise_needle_tokens": 353
+  },
+  "2_legal_compliance_n40_3seeds": {
+    "bare_plus_needle_no_lora_mean_rate": 0.025,
+    "full_kv_ceiling_rate": 0.725,
+    "per_seed": [
+      {
+        "arms": {
+          "1_full_bf16_kv_no_lora": {
+            "compression_vs_full_kv": 1.0,
+            "eval_wall_seconds": 65.27,
+            "field_accuracy": 0.78,
+            "per_tenant_state_mib": 493.73,
+            "strict_pass": "29/40",
+            "strict_pass_rate": 0.725
+          },
+          "2_bare_base_plus_surprise_needle_no_lora": {
+            "compression_vs_full_kv": 13.45,
+            "eval_wall_seconds": 13.01,
+            "field_accuracy": 0.21,
+            "per_tenant_state_mib": 36.7,
+            "strict_pass": "1/40",
+            "strict_pass_rate": 0.025
+          },
+          "3_pure_lora_0_needle": {
+            "compression_vs_full_kv": 5.93,
+            "eval_wall_seconds": 19.63,
+            "field_accuracy": 0.65,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass": "20/40",
+            "strict_pass_rate": 0.5
+          },
+          "4_surprise_needle_kv_plus_lora": {
+            "compression_vs_full_kv": 4.12,
+            "eval_wall_seconds": 24.01,
+            "field_accuracy": 0.565,
+            "per_tenant_state_mib": 119.95,
+            "strict_pass": "17/40",
+            "strict_pass_rate": 0.425
+          }
+        },
+        "domain": "legal_compliance",
+        "original_manual_tokens": 1536,
+        "seed": 42,
+        "surprise_needle_keep_ratio": 0.1595,
+        "surprise_needle_preview": "ENTERPRISE PROCUREMENT & DATA CROSS-BORDER POLICY (LEGAL-SOP-2026-V3)\nEffective Scope: Commercial Vendor Agreements, SaaS Subscriptions & Data Addenda\nSECTION 2. MANDATORY ESCALATION & REDLINE PRIORITY HIERARCHY\nEvaluate contract redlines strictly in order from Priority 1 (`LEG-R01`) down to\n`cure_d",
+        "surprise_needle_tokens": 245
+      },
+      {
+        "arms": {
+          "1_full_bf16_kv_no_lora": {
+            "compression_vs_full_kv": 1.0,
+            "eval_wall_seconds": 64.66,
+            "field_accuracy": 0.78,
+            "per_tenant_state_mib": 493.73,
+            "strict_pass": "29/40",
+            "strict_pass_rate": 0.725
+          },
+          "2_bare_base_plus_surprise_needle_no_lora": {
+            "compression_vs_full_kv": 13.45,
+            "eval_wall_seconds": 12.93,
+            "field_accuracy": 0.21,
+            "per_tenant_state_mib": 36.7,
+            "strict_pass": "1/40",
+            "strict_pass_rate": 0.025
+          },
+          "3_pure_lora_0_needle": {
+            "compression_vs_full_kv": 5.93,
+            "eval_wall_seconds": 19.99,
+            "field_accuracy": 0.625,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass": "18/40",
+            "strict_pass_rate": 0.45
+          },
+          "4_surprise_needle_kv_plus_lora": {
+            "compression_vs_full_kv": 4.12,
+            "eval_wall_seconds": 24.19,
+            "field_accuracy": 0.57,
+            "per_tenant_state_mib": 119.95,
+            "strict_pass": "18/40",
+            "strict_pass_rate": 0.45
+          }
+        },
+        "domain": "legal_compliance",
+        "original_manual_tokens": 1536,
+        "seed": 137,
+        "surprise_needle_keep_ratio": 0.1595,
+        "surprise_needle_preview": "ENTERPRISE PROCUREMENT & DATA CROSS-BORDER POLICY (LEGAL-SOP-2026-V3)\nEffective Scope: Commercial Vendor Agreements, SaaS Subscriptions & Data Addenda\nSECTION 2. MANDATORY ESCALATION & REDLINE PRIORITY HIERARCHY\nEvaluate contract redlines strictly in order from Priority 1 (`LEG-R01`) down to\n`cure_d",
+        "surprise_needle_tokens": 245
+      },
+      {
+        "arms": {
+          "1_full_bf16_kv_no_lora": {
+            "compression_vs_full_kv": 1.0,
+            "eval_wall_seconds": 65.79,
+            "field_accuracy": 0.78,
+            "per_tenant_state_mib": 493.73,
+            "strict_pass": "29/40",
+            "strict_pass_rate": 0.725
+          },
+          "2_bare_base_plus_surprise_needle_no_lora": {
+            "compression_vs_full_kv": 13.45,
+            "eval_wall_seconds": 13.19,
+            "field_accuracy": 0.21,
+            "per_tenant_state_mib": 36.7,
+            "strict_pass": "1/40",
+            "strict_pass_rate": 0.025
+          },
+          "3_pure_lora_0_needle": {
+            "compression_vs_full_kv": 5.93,
+            "eval_wall_seconds": 18.92,
+            "field_accuracy": 0.67,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass": "22/40",
+            "strict_pass_rate": 0.55
+          },
+          "4_surprise_needle_kv_plus_lora": {
+            "compression_vs_full_kv": 4.12,
+            "eval_wall_seconds": 20.67,
+            "field_accuracy": 0.655,
+            "per_tenant_state_mib": 119.95,
+            "strict_pass": "21/40",
+            "strict_pass_rate": 0.525
+          }
+        },
+        "domain": "legal_compliance",
+        "original_manual_tokens": 1536,
+        "seed": 2026,
+        "surprise_needle_keep_ratio": 0.1595,
+        "surprise_needle_preview": "ENTERPRISE PROCUREMENT & DATA CROSS-BORDER POLICY (LEGAL-SOP-2026-V3)\nEffective Scope: Commercial Vendor Agreements, SaaS Subscriptions & Data Addenda\nSECTION 2. MANDATORY ESCALATION & REDLINE PRIORITY HIERARCHY\nEvaluate contract redlines strictly in order from Priority 1 (`LEG-R01`) down to\n`cure_d",
+        "surprise_needle_tokens": 245
+      }
+    ],
+    "pure_lora_3seed_mean_rate": 0.5,
+    "pure_lora_3seed_std_rate": 0.05,
+    "surprise_needle_keep_ratio": 0.1595,
+    "surprise_needle_plus_lora_3seed_mean_field_acc": 0.5967,
+    "surprise_needle_plus_lora_3seed_mean_rate": 0.4667,
+    "surprise_needle_plus_lora_3seed_std_rate": 0.052,
+    "surprise_needle_tokens": 245
+  },
+  "3_private_unseen_sdk_n8": {
+    "arms": {
+      "1_full_bf16_kv_no_lora": {
+        "eval_wall_seconds": 9.03,
+        "pass_rate": 0.875,
+        "passed": "7/8",
+        "passed_ids": [
+          "SDK_T01",
+          "SDK_T02",
+          "SDK_T03",
+          "SDK_T05",
+          "SDK_T06",
+          "SDK_T07",
+          "SDK_T08"
+        ],
+        "per_tenant_state_mib": 102.66
+      },
+      "2_bare_base_plus_surprise_needle_no_lora": {
+        "eval_wall_seconds": 7.74,
+        "pass_rate": 0.125,
+        "passed": "1/8",
+        "passed_ids": [
+          "SDK_T07"
+        ],
+        "per_tenant_state_mib": 24.75
+      },
+      "3_pure_lora_0_needle": {
+        "eval_wall_seconds": 9.56,
+        "pass_rate": 0.25,
+        "passed": "2/8",
+        "passed_ids": [
+          "SDK_T04",
+          "SDK_T07"
+        ],
+        "per_tenant_state_mib": 32.62
+      },
+      "4_surprise_needle_kv_plus_lora": {
+        "eval_wall_seconds": 9.86,
+        "pass_rate": 0.625,
+        "passed": "5/8",
+        "passed_ids": [
+          "SDK_T01",
+          "SDK_T02",
+          "SDK_T05",
+          "SDK_T07",
+          "SDK_T08"
+        ],
+        "per_tenant_state_mib": 57.37
+      }
+    },
+    "original_sdk_tokens": 742,
+    "surprise_needle_keep_ratio": 0.2183,
+    "surprise_needle_tokens": 162
+  },
+  "4_locomo_incremental_10slice_n81": {
+    "arms": {
+      "1_full_bf16_kv_ref": {
+        "overall_81_judge_acc": 0.4444,
+        "overall_81_pass": "36/81",
+        "per_tenant_state_mib": 1629.0
+      },
+      "2_bge_large_top2_ref": {
+        "overall_81_judge_acc": 0.358,
+        "overall_81_pass": "29/81"
+      },
+      "3_pure_incremental_10slice_0_needle_ref": {
+        "overall_81_judge_acc": 0.1358,
+        "overall_81_pass": "11/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "4_bare_base_plus_14pct_surprise_needle_no_lora": {
+        "by_category_judge_acc": {
+          "multi_hop": 0.25,
+          "single_hop": 0.2727,
+          "temporal": 0.0769
+        },
+        "compression_vs_full_kv": 7.35,
+        "eval_wall_seconds": 24.06,
+        "mean_token_f1": 0.2101,
+        "overall_81_judge_acc": 0.1975,
+        "overall_81_pass": "16/81",
+        "per_tenant_state_mib": 221.62
+      },
+      "5_incremental_10slice_lora_plus_14pct_surprise_needle": {
+        "by_category_judge_acc": {
+          "multi_hop": 0.2727,
+          "single_hop": 0.5455,
+          "temporal": 0.0
+        },
+        "compression_vs_full_kv": 5.37,
+        "eval_wall_seconds": 26.58,
+        "mean_token_f1": 0.2082,
+        "overall_81_judge_acc": 0.2222,
+        "overall_81_pass": "18/81",
+        "per_tenant_state_mib": 303.18
+      }
+    },
+    "original_locomo_tokens": 11555,
+    "surprise_needle_keep_ratio": 0.1364,
+    "surprise_needle_tokens": 1576
+  },
+  "elapsed_seconds": 2144.64,
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "SURPRISE_NEEDLE_KV_PLUS_LORA_4PAINPOINTS_ZERO_HACKING_REPORT",
+  "parallel_gpus_used": 6,
+  "ssh_wall_seconds": 2146.02
+}

@@ -1,0 +1,189 @@
+{
+  "critique4_multislot_scaling_s2_to_s64": {
+    "hayatellm_e2e_cuda_graph_engine_scaling": {
+      "slots_2": {
+        "gen_tok_per_sec": 28.46,
+        "max_slots": 2,
+        "median_wave_ms": 1814.78,
+        "p99_wave_ms": 1894.58,
+        "req_per_sec": 1.65,
+        "total_l0_resident_mib": 163.12,
+        "total_populated_slots": 2,
+        "waves_30req_wall_seconds": 18.169
+      },
+      "slots_64": {
+        "gen_tok_per_sec": 29.95,
+        "max_slots": 64,
+        "median_wave_ms": 1720.92,
+        "p99_wave_ms": 1856.25,
+        "req_per_sec": 1.74,
+        "total_l0_resident_mib": 5220.0,
+        "total_populated_slots": 64,
+        "waves_30req_wall_seconds": 17.264
+      }
+    },
+    "qwen3_8b_36layer_kernel_microbench": {
+      "decode_batch_tokens": 16,
+      "num_layers": 36,
+      "prefill_batch_tokens": 1024,
+      "rank": 40,
+      "scaling_curve": [
+        {
+          "decode_b16_36layers_legacy_os_ms": 21.678,
+          "decode_b16_36layers_new_o1_bmm_ms": 15.605,
+          "decode_max_abs_diff": 0.00195,
+          "decode_speedup_over_legacy": 1.39,
+          "pool_hbm_mib_r40": 348.75,
+          "prefill_max_abs_diff": 0.00781,
+          "prefill_n1024_36layers_legacy_os_ms": 21.223,
+          "prefill_n1024_36layers_new_segmented_ms": 112.091,
+          "prefill_speedup_over_legacy": 0.19,
+          "resident_l0_slots": 2
+        },
+        {
+          "decode_b16_36layers_legacy_os_ms": 21.837,
+          "decode_b16_36layers_new_o1_bmm_ms": 16.877,
+          "decode_max_abs_diff": 0.00098,
+          "decode_speedup_over_legacy": 1.29,
+          "pool_hbm_mib_r40": 697.5,
+          "prefill_max_abs_diff": 0.00781,
+          "prefill_n1024_36layers_legacy_os_ms": 19.754,
+          "prefill_n1024_36layers_new_segmented_ms": 147.679,
+          "prefill_speedup_over_legacy": 0.13,
+          "resident_l0_slots": 4
+        },
+        {
+          "decode_b16_36layers_legacy_os_ms": 21.775,
+          "decode_b16_36layers_new_o1_bmm_ms": 18.096,
+          "decode_max_abs_diff": 0.00195,
+          "decode_speedup_over_legacy": 1.2,
+          "pool_hbm_mib_r40": 1395.0,
+          "prefill_max_abs_diff": 0.00781,
+          "prefill_n1024_36layers_legacy_os_ms": 20.659,
+          "prefill_n1024_36layers_new_segmented_ms": 152.521,
+          "prefill_speedup_over_legacy": 0.14,
+          "resident_l0_slots": 8
+        },
+        {
+          "decode_b16_36layers_legacy_os_ms": 20.213,
+          "decode_b16_36layers_new_o1_bmm_ms": 20.73,
+          "decode_max_abs_diff": 0.00195,
+          "decode_speedup_over_legacy": 0.98,
+          "pool_hbm_mib_r40": 2790.0,
+          "prefill_max_abs_diff": 0.00781,
+          "prefill_n1024_36layers_legacy_os_ms": 28.308,
+          "prefill_n1024_36layers_new_segmented_ms": 150.317,
+          "prefill_speedup_over_legacy": 0.19,
+          "resident_l0_slots": 16
+        },
+        {
+          "decode_b16_36layers_legacy_os_ms": 20.661,
+          "decode_b16_36layers_new_o1_bmm_ms": 20.805,
+          "decode_max_abs_diff": 0.00781,
+          "decode_speedup_over_legacy": 0.99,
+          "pool_hbm_mib_r40": 5580.0,
+          "prefill_max_abs_diff": 0.00781,
+          "prefill_n1024_36layers_legacy_os_ms": 46.131,
+          "prefill_n1024_36layers_new_segmented_ms": 146.28,
+          "prefill_speedup_over_legacy": 0.32,
+          "resident_l0_slots": 32
+        },
+        {
+          "decode_b16_36layers_legacy_os_ms": 31.133,
+          "decode_b16_36layers_new_o1_bmm_ms": 20.779,
+          "decode_max_abs_diff": 0.00781,
+          "decode_speedup_over_legacy": 1.5,
+          "pool_hbm_mib_r40": 11160.0,
+          "prefill_max_abs_diff": 0.00781,
+          "prefill_n1024_36layers_legacy_os_ms": 84.688,
+          "prefill_n1024_36layers_new_segmented_ms": 148.763,
+          "prefill_speedup_over_legacy": 0.57,
+          "resident_l0_slots": 64
+        }
+      ]
+    }
+  },
+  "critique5a_l0_l2_l3_temporal_slice_roundtrip": {
+    "evicted_tier_verified": "L3_DISK",
+    "post_l3_reload_route_max_pos": [
+      1,
+      2
+    ],
+    "pre_evict_route_max_pos": [
+      1,
+      2
+    ],
+    "s1_answer_preview": "FINAL_ANSWER: 27 minutes and 15 seconds",
+    "s1_output_exact_match": true,
+    "s1_vs_s2_distinct_temporal_answers": true,
+    "s2_answer_preview": "FINAL_ANSWER: 25 minutes and 50 seconds (25:50)",
+    "s2_output_exact_match": true
+  },
+  "critique5b_multitenant_bounded_kv_coserving": {
+    "avg_tenant_long_tokens": 3626.8,
+    "bounded_kvcache_blocks": 48,
+    "bounded_kvcache_capacity_tokens": 12288,
+    "bounded_kvcache_pool_mib": 1728.0,
+    "max_tail_stall_reduction_vs_blocking": 1.215,
+    "net_speedup_coserving_vs_pure_l1": 1.266,
+    "num_tenants": 4,
+    "policies": {
+      "1_pure_l1_bounded_kv_eviction": {
+        "distill_compute_ms": 0,
+        "l0_requests_served": 0,
+        "l1_requests_served": 160,
+        "max_stall_wave_latency_ms": 36170.9,
+        "net_req_per_sec": 1.05,
+        "net_wall_seconds_including_distill": 152.198,
+        "overall_median_wave_ms": 2899.18,
+        "p99_wave_latency_ms": 36170.9,
+        "promoted_at_wave": {},
+        "steady_state_median_wave_ms": 2884.75,
+        "total_prompt_tokens_submitted": 580280
+      },
+      "2_stop_the_world_blocking_distill": {
+        "distill_compute_ms": 5722.79,
+        "l0_requests_served": 72,
+        "l1_requests_served": 88,
+        "max_stall_wave_latency_ms": 4908.9,
+        "net_req_per_sec": 1.55,
+        "net_wall_seconds_including_distill": 103.417,
+        "overall_median_wave_ms": 2827.32,
+        "p99_wave_latency_ms": 4908.9,
+        "promoted_at_wave": {
+          "tenant_0": 4,
+          "tenant_1": 5
+        },
+        "steady_state_median_wave_ms": 2430.3,
+        "total_prompt_tokens_submitted": 315032
+      },
+      "3_ours_slack_bounded_l1_to_l0_coserving": {
+        "distill_compute_ms": 5665.39,
+        "l0_requests_served": 48,
+        "l1_requests_served": 112,
+        "max_stall_wave_latency_ms": 4038.71,
+        "net_req_per_sec": 1.33,
+        "net_wall_seconds_including_distill": 120.185,
+        "overall_median_wave_ms": 3183.98,
+        "p99_wave_latency_ms": 4038.71,
+        "promoted_at_wave": {
+          "tenant_0": 10,
+          "tenant_1": 21
+        },
+        "steady_state_median_wave_ms": 3148.53,
+        "total_prompt_tokens_submitted": 405624
+      }
+    },
+    "steady_wave_speedup_coserving_vs_pure_l1": 0.916,
+    "total_requests": 160,
+    "total_waves": 40
+  },
+  "elapsed_seconds": 797.36,
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "kind": "SIX_CRITIQUES_64SLOT_SCALING_L3_TEMPORAL_AND_MULTITENANT_COSERVING_REPORT",
+  "ssh_wall_seconds": 799.12
+}

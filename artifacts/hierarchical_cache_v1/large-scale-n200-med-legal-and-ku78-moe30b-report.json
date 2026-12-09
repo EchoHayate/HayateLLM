@@ -1,0 +1,342 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "LARGE_SCALE_N200_MED_LEGAL_3SEED_AND_FULL_KU78_MOE30B_REPORT",
+  "n200_med_and_legal_kl_verified_compaction_3seeds": {
+    "legal_compliance": {
+      "bare_kernel_no_lora_3seed_mean_std": "0.375 +- 0.0482",
+      "eval_cases_count": 200,
+      "eval_fields_count": 1000,
+      "full_bf16_kv_ceiling_200": {
+        "compression_vs_full_kv": 1.0,
+        "eval_200_wall_seconds": 318.57,
+        "field_accuracy_1000": 0.873,
+        "per_tenant_state_mib": 493.73,
+        "strict_pass_200": "166/200",
+        "strict_pass_rate": 0.83
+      },
+      "kl_verified_kernel_plus_lora_3seed_mean_field_acc": 0.7717,
+      "kl_verified_kernel_plus_lora_3seed_mean_rate": 0.705,
+      "kl_verified_kernel_plus_lora_3seed_std_rate": 0.065,
+      "mcnemar_paired_200_seed42": {
+        "hybrid_vs_bare_kernel_200": {
+          "a_only": 93,
+          "b_only": 3,
+          "two_sided_p": 3.7243574839549574e-24
+        },
+        "hybrid_vs_full_kv_200": {
+          "a_only": 11,
+          "b_only": 23,
+          "two_sided_p": 0.05761267291381955
+        },
+        "hybrid_vs_pure_lora_200": {
+          "a_only": 30,
+          "b_only": 7,
+          "two_sided_p": 0.00019107642583549023
+        }
+      },
+      "per_seed": [
+        {
+          "bare_kernel_no_lora": {
+            "compression_vs_full_kv": 4.58,
+            "eval_200_wall_seconds": 79.43,
+            "field_accuracy_1000": 0.55,
+            "per_tenant_state_mib": 107.86,
+            "strict_pass_200": "64/200",
+            "strict_pass_rate": 0.32
+          },
+          "kl_verified_kernel_plus_lora": {
+            "compression_vs_full_kv": 2.58,
+            "eval_200_wall_seconds": 121.15,
+            "field_accuracy_1000": 0.821,
+            "per_tenant_state_mib": 191.11,
+            "strict_pass_200": "154/200",
+            "strict_pass_rate": 0.77
+          },
+          "pure_7mod_lora": {
+            "compression_vs_full_kv": 5.93,
+            "eval_200_wall_seconds": 80.65,
+            "field_accuracy_1000": 0.737,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass_200": "131/200",
+            "strict_pass_rate": 0.655
+          },
+          "seed": 42,
+          "verified_core_meta": {
+            "compact_kernel_tokens": 760,
+            "initial_self_audit_agreement": 0.65,
+            "kernel_preview": "=== SYMBOLIC REFERENCE KERNEL (FIXED) ===  \nAll rules are evaluated in priority order. `min_cap_x` is always computed from Section 1 and included in output.  \n\n- **LEG-R01**: `cross_border != \"NONE\"` AND `data_class == \"D0_BIO_PII\"` AND `has_sec_assessment == false` \u2192 `risk_grade = \"CRITICAL\"`, `routing = \"GC_BOARD_REJECT\"`, `cure_days = 0`, `prima",
+            "original_manual_tokens": 1554,
+            "repair_rounds_used": 2,
+            "repaired_self_audit_agreement": 0.675,
+            "token_keep_ratio": 0.4891
+          }
+        },
+        {
+          "bare_kernel_no_lora": {
+            "compression_vs_full_kv": 5.79,
+            "eval_200_wall_seconds": 63.77,
+            "field_accuracy_1000": 0.555,
+            "per_tenant_state_mib": 85.22,
+            "strict_pass_200": "82/200",
+            "strict_pass_rate": 0.41
+          },
+          "kl_verified_kernel_plus_lora": {
+            "compression_vs_full_kv": 2.93,
+            "eval_200_wall_seconds": 110.48,
+            "field_accuracy_1000": 0.767,
+            "per_tenant_state_mib": 168.47,
+            "strict_pass_200": "141/200",
+            "strict_pass_rate": 0.705
+          },
+          "pure_7mod_lora": {
+            "compression_vs_full_kv": 5.93,
+            "eval_200_wall_seconds": 78.15,
+            "field_accuracy_1000": 0.715,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass_200": "126/200",
+            "strict_pass_rate": 0.63
+          },
+          "seed": 137,
+          "verified_core_meta": {
+            "compact_kernel_tokens": 600,
+            "initial_self_audit_agreement": 0.6,
+            "kernel_preview": "SECTION 1. MINIMUM LIABILITY CAP MULTIPLIER MATRIX (`min_cap_x`)  \nVendor Tier      | D0_BIO_PII | D1_CUST_PII | D2_CONFID | D3_PUBLIC  \n-----------------|------------|-------------|-----------|----------  \nTIER_STRATEGIC   |     5      |      5      |     3     |     2    \nTIER_CORE        |     5      |      3      |     2     |     1    \nTIER_ST",
+            "original_manual_tokens": 1554,
+            "repair_rounds_used": 0,
+            "repaired_self_audit_agreement": 0.6,
+            "token_keep_ratio": 0.3861
+          }
+        },
+        {
+          "bare_kernel_no_lora": {
+            "compression_vs_full_kv": 4.58,
+            "eval_200_wall_seconds": 70.47,
+            "field_accuracy_1000": 0.55,
+            "per_tenant_state_mib": 107.86,
+            "strict_pass_200": "79/200",
+            "strict_pass_rate": 0.395
+          },
+          "kl_verified_kernel_plus_lora": {
+            "compression_vs_full_kv": 2.58,
+            "eval_200_wall_seconds": 121.72,
+            "field_accuracy_1000": 0.727,
+            "per_tenant_state_mib": 191.11,
+            "strict_pass_200": "128/200",
+            "strict_pass_rate": 0.64
+          },
+          "pure_7mod_lora": {
+            "compression_vs_full_kv": 5.93,
+            "eval_200_wall_seconds": 81.52,
+            "field_accuracy_1000": 0.715,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass_200": "121/200",
+            "strict_pass_rate": 0.605
+          },
+          "seed": 2026,
+          "verified_core_meta": {
+            "compact_kernel_tokens": 760,
+            "initial_self_audit_agreement": 0.475,
+            "kernel_preview": "=== CURRENT COMPACT KERNEL (FIXED) ===  \nSECTION 1. MINIMUM LIABILITY CAP MULTIPLIER MATRIX (`min_cap_x`)  \nVendor Tier      | D0_BIO_PII | D1_CUST_PII | D2_CONFID | D3_PUBLIC  \n-----------------|------------|-------------|-----------|----------  \nTIER_STRATEGIC   |     5      |      5      |     3     |     2    \nTIER_CORE        |     5      |   ",
+            "original_manual_tokens": 1554,
+            "repair_rounds_used": 1,
+            "repaired_self_audit_agreement": 0.625,
+            "token_keep_ratio": 0.4891
+          }
+        }
+      ],
+      "pure_7mod_lora_3seed_mean_std": "0.63 +- 0.025"
+    },
+    "med_triage": {
+      "bare_kernel_no_lora_3seed_mean_std": "0.33 +- 0.026",
+      "eval_cases_count": 200,
+      "eval_fields_count": 1000,
+      "full_bf16_kv_ceiling_200": {
+        "compression_vs_full_kv": 1.0,
+        "eval_200_wall_seconds": 452.14,
+        "field_accuracy_1000": 0.806,
+        "per_tenant_state_mib": 614.67,
+        "strict_pass_200": "132/200",
+        "strict_pass_rate": 0.66
+      },
+      "kl_verified_kernel_plus_lora_3seed_mean_field_acc": 0.7257,
+      "kl_verified_kernel_plus_lora_3seed_mean_rate": 0.4917,
+      "kl_verified_kernel_plus_lora_3seed_std_rate": 0.0895,
+      "mcnemar_paired_200_seed42": {
+        "hybrid_vs_bare_kernel_200": {
+          "a_only": 57,
+          "b_only": 23,
+          "two_sided_p": 0.00018311656412975104
+        },
+        "hybrid_vs_full_kv_200": {
+          "a_only": 25,
+          "b_only": 63,
+          "two_sided_p": 6.27038277122379e-05
+        },
+        "hybrid_vs_pure_lora_200": {
+          "a_only": 62,
+          "b_only": 9,
+          "two_sided_p": 7.335319390745429e-11
+        }
+      },
+      "per_seed": [
+        {
+          "bare_kernel_no_lora": {
+            "compression_vs_full_kv": 5.7,
+            "eval_200_wall_seconds": 104.98,
+            "field_accuracy_1000": 0.581,
+            "per_tenant_state_mib": 107.86,
+            "strict_pass_200": "60/200",
+            "strict_pass_rate": 0.3
+          },
+          "kl_verified_kernel_plus_lora": {
+            "compression_vs_full_kv": 3.22,
+            "eval_200_wall_seconds": 141.82,
+            "field_accuracy_1000": 0.685,
+            "per_tenant_state_mib": 191.11,
+            "strict_pass_200": "94/200",
+            "strict_pass_rate": 0.47
+          },
+          "pure_7mod_lora": {
+            "compression_vs_full_kv": 7.38,
+            "eval_200_wall_seconds": 90.79,
+            "field_accuracy_1000": 0.477,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass_200": "41/200",
+            "strict_pass_rate": 0.205
+          },
+          "seed": 42,
+          "verified_core_meta": {
+            "compact_kernel_tokens": 760,
+            "initial_self_audit_agreement": 0.375,
+            "kernel_preview": "**SYMBOLIC REFERENCE KERNEL (MED-SOP-2026-V4)**\n\n**RENAL_TIER DETERMINATION**  \n1A: `aki_stage >= 2` \u2192 `renal_tier = \"R4_SEVERE\"`  \n1B:  \n- If `age >= 75` AND `albumin_g_dl < 3.2`, then `effective_egfr = egfr - 12`  \n- Else, `effective_egfr = egfr`  \n1C:  \n- `effective_egfr >= 60` \u2192 `\"R1_NORMAL\"`  \n- `30 <= effective_egfr <= 59` \u2192 `\"R2_MILD\"`  \n- `",
+            "original_manual_tokens": 2238,
+            "repair_rounds_used": 1,
+            "repaired_self_audit_agreement": 0.5,
+            "token_keep_ratio": 0.3396
+          }
+        },
+        {
+          "bare_kernel_no_lora": {
+            "compression_vs_full_kv": 6.01,
+            "eval_200_wall_seconds": 124.07,
+            "field_accuracy_1000": 0.562,
+            "per_tenant_state_mib": 102.23,
+            "strict_pass_200": "69/200",
+            "strict_pass_rate": 0.345
+          },
+          "kl_verified_kernel_plus_lora": {
+            "compression_vs_full_kv": 3.31,
+            "eval_200_wall_seconds": 141.86,
+            "field_accuracy_1000": 0.69,
+            "per_tenant_state_mib": 185.48,
+            "strict_pass_200": "83/200",
+            "strict_pass_rate": 0.415
+          },
+          "pure_7mod_lora": {
+            "compression_vs_full_kv": 7.38,
+            "eval_200_wall_seconds": 94.85,
+            "field_accuracy_1000": 0.511,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass_200": "37/200",
+            "strict_pass_rate": 0.185
+          },
+          "seed": 137,
+          "verified_core_meta": {
+            "compact_kernel_tokens": 720,
+            "initial_self_audit_agreement": 0.3,
+            "kernel_preview": "**SYMBOLIC REFERENCE KERNEL (MED-SOP-2026-V4)**\n\n**RENAL_TIER DETERMINATION**  \n1A: `aki_stage >= 2` \u2192 `renal_tier = \"R4_SEVERE\"`  \n1B: `age >= 75` AND `albumin_g_dl < 3.2` \u2192 `effective_egfr = egfr - 12`  \n1C:  \n- `effective_egfr >= 60` \u2192 `\"R1_NORMAL\"`  \n- `30 <= effective_egfr <= 59` \u2192 `\"R2_MILD\"`  \n- `15 <= effective_egfr <= 29` \u2192 `\"R3_MOD\"`  \n- ",
+            "original_manual_tokens": 2238,
+            "repair_rounds_used": 0,
+            "repaired_self_audit_agreement": 0.3,
+            "token_keep_ratio": 0.3217
+          }
+        },
+        {
+          "bare_kernel_no_lora": {
+            "compression_vs_full_kv": 6.01,
+            "eval_200_wall_seconds": 123.76,
+            "field_accuracy_1000": 0.562,
+            "per_tenant_state_mib": 102.23,
+            "strict_pass_200": "69/200",
+            "strict_pass_rate": 0.345
+          },
+          "kl_verified_kernel_plus_lora": {
+            "compression_vs_full_kv": 3.31,
+            "eval_200_wall_seconds": 138.35,
+            "field_accuracy_1000": 0.802,
+            "per_tenant_state_mib": 185.48,
+            "strict_pass_200": "118/200",
+            "strict_pass_rate": 0.59
+          },
+          "pure_7mod_lora": {
+            "compression_vs_full_kv": 7.38,
+            "eval_200_wall_seconds": 96.09,
+            "field_accuracy_1000": 0.536,
+            "per_tenant_state_mib": 83.25,
+            "strict_pass_200": "33/200",
+            "strict_pass_rate": 0.165
+          },
+          "seed": 2026,
+          "verified_core_meta": {
+            "compact_kernel_tokens": 720,
+            "initial_self_audit_agreement": 0.375,
+            "kernel_preview": "**SYMBOLIC REFERENCE KERNEL (MED-SOP-2026-V4)**\n\n**RENAL_TIER DETERMINATION**  \n1A: `aki_stage >= 2` \u2192 `renal_tier = \"R4_SEVERE\"`  \n1B: `age >= 75` AND `albumin_g_dl < 3.2` \u2192 `effective_egfr = egfr - 12`  \n1C:  \n- `effective_egfr >= 60` \u2192 `\"R1_NORMAL\"`  \n- `30 <= effective_egfr <= 59` \u2192 `\"R2_MILD\"`  \n- `15 <= effective_egfr <= 29` \u2192 `\"R3_MOD\"`  \n- ",
+            "original_manual_tokens": 2238,
+            "repair_rounds_used": 0,
+            "repaired_self_audit_agreement": 0.375,
+            "token_keep_ratio": 0.3217
+          }
+        }
+      ],
+      "pure_7mod_lora_3seed_mean_std": "0.185 +- 0.02"
+    }
+  },
+  "parallel_gpus_used": 6,
+  "qwen3_30b_a3b_moe_full_ku78_148probes": {
+    "arms": {
+      "bare": {
+        "combined_148_acc": 0.1689,
+        "combined_148_pass": "25/148",
+        "init_s1_70_acc": 0.1429,
+        "init_s1_70_pass": "10/70",
+        "latest_78_acc": 0.1923,
+        "latest_78_pass": "15/78"
+      },
+      "bge_large_top2": {
+        "combined_148_acc": 0.4932,
+        "combined_148_pass": "73/148",
+        "init_s1_70_acc": 0.6143,
+        "init_s1_70_pass": "43/70",
+        "latest_78_acc": 0.3846,
+        "latest_78_pass": "30/78"
+      },
+      "full_kv": {
+        "combined_148_acc": 0.7027,
+        "combined_148_pass": "104/148",
+        "init_s1_70_acc": 0.6,
+        "init_s1_70_pass": "42/70",
+        "latest_78_acc": 0.7949,
+        "latest_78_pass": "62/78"
+      },
+      "hitep_swiglu_bypass_moe": {
+        "combined_148_acc": 0.2365,
+        "combined_148_pass": "35/148",
+        "init_s1_70_acc": 0.2857,
+        "init_s1_70_pass": "20/70",
+        "latest_78_acc": 0.1923,
+        "latest_78_pass": "15/78"
+      }
+    },
+    "mcnemar_hitep_vs_bare_148": {
+      "a_only": 25,
+      "b_only": 15,
+      "two_sided_p": 0.1538599441628321
+    },
+    "mcnemar_hitep_vs_bge_top2_latest78": {
+      "a_only": 10,
+      "b_only": 25,
+      "two_sided_p": 0.01667384780012071
+    }
+  },
+  "sop_6gpu_wall_seconds": 3768.0
+}

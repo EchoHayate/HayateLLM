@@ -13,6 +13,11 @@ from tinyvllm.engine.attention_matching import (
     attention_matching_decode,
     build_attention_matching_prefill_cache,
 )
+from tinyvllm.lora.paged_am_triton import (
+    paged_decode_attention_with_beta,
+    paged_prefill_attention_with_beta,
+    reset_beta_for_new_slots,
+)
 
 
 def _am_cache_signatures(block_tables: torch.Tensor) -> tuple[tuple[int, ...], ...]:
@@ -1775,6 +1780,8 @@ class Attention(nn.Module):
         self.scale = scale
         self.num_kv_heads = num_kv_heads
         self.k_cache = self.v_cache = torch.Tensor([])
+        self.beta_cache = torch.Tensor([])
+        self.beta_cache_active = False
         # Quest per-block summary（model_runner 在 allocate_kv_cache 里挂入；未启用为 None）
         self.k_min = self.k_max = None
         # C4：KV 量化辅助张量 + 标志位（model_runner 注入；未启用为 None / 0）
@@ -1831,6 +1838,8 @@ class Attention(nn.Module):
                     update_block_summary(k, context.slot_mapping, self.k_min, self.k_max, k_cache.shape[1])
             else:
                 store_kvcache(k, v, k_cache, v_cache, context.slot_mapping)
+                if self.beta_cache.numel():
+                    reset_beta_for_new_slots(self.beta_cache, context.slot_mapping)
                 # Quest：写入 KV 后同步维护 per-block summary
                 if self.k_min is not None and self.k_max is not None:
                     update_block_summary(k, context.slot_mapping, self.k_min, self.k_max, k_cache.shape[1])
@@ -1900,13 +1909,25 @@ class Attention(nn.Module):
                         max_seqlen_q=context.max_seqlen_q, max_seqlen_k=context.max_seqlen_k,
                         softmax_scale=self.scale, causal=True, block_table=new_bt)
             else:
-                if context.block_tables is not None:
-                    k, v = k_cache, v_cache
-                o = flash_attn_varlen_func(q, k, v, 
-                                           cu_seqlens_q = context.cu_seqlens_q, cu_seqlens_k = context.cu_seqlens_k, 
-                                           max_seqlen_q = context.max_seqlen_q, max_seqlen_k = context.max_seqlen_k, 
-                                            softmax_scale = self.scale, causal = True, block_table = context.block_tables
-                                           )
+                if self.beta_cache_active and self.beta_cache.numel() and context.block_tables is not None:
+                    o = paged_prefill_attention_with_beta(
+                        q,
+                        k_cache,
+                        v_cache,
+                        self.beta_cache,
+                        context.block_tables,
+                        context.cu_seqlens_q,
+                        context.cu_seqlens_k,
+                        scale=self.scale,
+                    )
+                else:
+                    if context.block_tables is not None:
+                        k, v = k_cache, v_cache
+                    o = flash_attn_varlen_func(q, k, v,
+                                               cu_seqlens_q = context.cu_seqlens_q, cu_seqlens_k = context.cu_seqlens_k,
+                                               max_seqlen_q = context.max_seqlen_q, max_seqlen_k = context.max_seqlen_k,
+                                                softmax_scale = self.scale, causal = True, block_table = context.block_tables
+                                               )
             if (self._am_compact_layer_enabled(context)
                     and context.am_compact_cache_refresh_interval > 0
                     and k_cache.dim() >= 2
@@ -2056,6 +2077,18 @@ class Attention(nn.Module):
                     decode_refit=context.am_compact_decode_refit,
                     decode_refit_mode=context.am_compact_decode_refit_mode,
                     decode_refit_interval=context.am_compact_decode_refit_interval,
+                )
+                o = o.view(-1, self.num_heads * self.head_dim)
+                return o
+            if self.beta_cache_active and self.beta_cache.numel() and block_tables is not None and cache_seqlens is not None:
+                o = paged_decode_attention_with_beta(
+                    q,
+                    k_cache,
+                    v_cache,
+                    self.beta_cache,
+                    block_tables,
+                    cache_seqlens,
+                    scale=self.scale,
                 )
                 o = o.view(-1, self.num_heads * self.head_dim)
                 return o

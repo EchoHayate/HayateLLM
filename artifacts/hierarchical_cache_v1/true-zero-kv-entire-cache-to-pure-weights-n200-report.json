@@ -1,0 +1,142 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "TRUE_ZERO_PREFIX_KV_ENTIRE_CACHE_TO_PURE_WEIGHTS_N200_REPORT",
+  "legal_compliance_n200": {
+    "arm_w1_closed_form_kv2weights_10pct_0backward": {
+      "compile_gpu_seconds": 22.674,
+      "compression_vs_full_kv": 9.92,
+      "eval_200_seconds": 78.78,
+      "field_accuracy_1000": 0.602,
+      "pure_weight_mib": 50.45,
+      "strict_pass_200": "82/200",
+      "strict_pass_rate": 0.41
+    },
+    "arm_w1_refined_kv2weights_10pct_plus_uniform_kl": {
+      "compile_gpu_seconds": 68.44,
+      "compression_vs_full_kv": 6.46,
+      "eval_200_seconds": 95.45,
+      "field_accuracy_1000": 0.633,
+      "mcnemar_vs_closed_form_10pct": {
+        "a_only": 25,
+        "b_only": 10,
+        "two_sided_p": 0.01667384780012071
+      },
+      "pure_weight_mib": 77.45,
+      "strict_pass_200": "97/200",
+      "strict_pass_rate": 0.485
+    },
+    "arm_w2_closed_form_kv2weights_20pct_0backward": {
+      "compile_gpu_seconds": 23.177,
+      "compression_vs_full_kv": 4.98,
+      "eval_200_seconds": 79.33,
+      "field_accuracy_1000": 0.721,
+      "pure_weight_mib": 100.48,
+      "strict_pass_200": "117/200",
+      "strict_pass_rate": 0.585
+    },
+    "arm_w3_refined_kv2weights_20pct_plus_uniform_kl": {
+      "compile_gpu_seconds": 72.408,
+      "compression_vs_full_kv": 3.93,
+      "eval_200_seconds": 96.48,
+      "field_accuracy_1000": 0.702,
+      "mcnemar_vs_closed_form_20pct": {
+        "a_only": 21,
+        "b_only": 20,
+        "two_sided_p": 1.0
+      },
+      "pure_weight_mib": 127.48,
+      "strict_pass_200": "118/200",
+      "strict_pass_rate": 0.59
+    },
+    "domain": "legal_compliance",
+    "eval_cases": 200,
+    "eval_fields": 1000,
+    "full_kv_cache_reference": {
+      "eval_200_seconds": 318.57,
+      "field_accuracy_1000": 0.873,
+      "kv_cache_mib": 500.43,
+      "strict_pass_200": "166/200",
+      "strict_pass_rate": 0.83
+    },
+    "inference_prefix_kv_cache_tokens": 0,
+    "old_pure_linear_lora_18min_reference": {
+      "compile_seconds": 1093.7,
+      "field_accuracy_1000": 0.722,
+      "strict_pass_rate": 0.63,
+      "weight_mib": 83.25
+    },
+    "uncompressed_100pct_kv_to_weights_20case_sanity": "18/20",
+    "used_manual_example_splitting": false,
+    "verified_initial_dynamic_cache_len": 0
+  },
+  "med_triage_n200": {
+    "arm_w1_closed_form_kv2weights_10pct_0backward": {
+      "compile_gpu_seconds": 23.578,
+      "compression_vs_full_kv": 9.93,
+      "eval_200_seconds": 72.13,
+      "field_accuracy_1000": 0.359,
+      "pure_weight_mib": 62.64,
+      "strict_pass_200": "3/200",
+      "strict_pass_rate": 0.015
+    },
+    "arm_w1_refined_kv2weights_10pct_plus_uniform_kl": {
+      "compile_gpu_seconds": 73.63,
+      "compression_vs_full_kv": 6.94,
+      "eval_200_seconds": 108.87,
+      "field_accuracy_1000": 0.455,
+      "mcnemar_vs_closed_form_10pct": {
+        "a_only": 21,
+        "b_only": 3,
+        "two_sided_p": 0.0002771615982055664
+      },
+      "pure_weight_mib": 89.64,
+      "strict_pass_200": "21/200",
+      "strict_pass_rate": 0.105
+    },
+    "arm_w2_closed_form_kv2weights_20pct_0backward": {
+      "compile_gpu_seconds": 23.956,
+      "compression_vs_full_kv": 4.99,
+      "eval_200_seconds": 90.77,
+      "field_accuracy_1000": 0.763,
+      "pure_weight_mib": 124.72,
+      "strict_pass_200": "89/200",
+      "strict_pass_rate": 0.445
+    },
+    "arm_w3_refined_kv2weights_20pct_plus_uniform_kl": {
+      "compile_gpu_seconds": 78.024,
+      "compression_vs_full_kv": 4.1,
+      "eval_200_seconds": 110.75,
+      "field_accuracy_1000": 0.67,
+      "mcnemar_vs_closed_form_20pct": {
+        "a_only": 22,
+        "b_only": 29,
+        "two_sided_p": 0.4010619910279374
+      },
+      "pure_weight_mib": 151.72,
+      "strict_pass_200": "82/200",
+      "strict_pass_rate": 0.41
+    },
+    "domain": "med_triage",
+    "eval_cases": 200,
+    "eval_fields": 1000,
+    "full_kv_cache_reference": {
+      "eval_200_seconds": 452.14,
+      "field_accuracy_1000": 0.806,
+      "kv_cache_mib": 622.17,
+      "strict_pass_200": "132/200",
+      "strict_pass_rate": 0.66
+    },
+    "inference_prefix_kv_cache_tokens": 0,
+    "old_pure_linear_lora_18min_reference": {
+      "compile_seconds": 1093.7,
+      "field_accuracy_1000": 0.508,
+      "strict_pass_rate": 0.185,
+      "weight_mib": 83.25
+    },
+    "uncompressed_100pct_kv_to_weights_20case_sanity": "13/20",
+    "used_manual_example_splitting": false,
+    "verified_initial_dynamic_cache_len": 0
+  },
+  "parallel_gpus_used": 2,
+  "wall_seconds": 631.0
+}

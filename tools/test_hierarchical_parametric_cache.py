@@ -39,6 +39,7 @@ def _make_mini_model() -> nn.Module:
         def __init__(self):
             super().__init__()
             self.model = nn.Module()
+            self.model.embed_tokens = nn.Embedding(256, 16)
             layer = nn.Module()
             layer.self_attn = nn.Module()
             layer.self_attn.qkv_proj = QKVParallelLinear(16, 8, 2, 1, bias=False)
@@ -359,6 +360,174 @@ class HierarchicalParametricCacheUnitTests(unittest.TestCase):
         self.assertEqual(steps_seen, [0, 1, 2, 3, 4])
         exported = distiller.get_exported_adapter()
         self.assertIn("model.layers.0.mlp.down_proj.adapter_a", exported)
+
+    def test_64slot_o1_bmm_and_segmented_prefill_exact_parity(self):
+        from tinyvllm.lora.prefix_lora_manager import (
+            _fused_multislot_lora_delta,
+            _legacy_stacked_multislot_lora_delta,
+        )
+
+        torch.manual_seed(909)
+        num_slots = 65
+        rank = 8
+        in_dim = 32
+        out_dim = 24
+        lora_a = torch.randn(num_slots, rank, in_dim, dtype=torch.float32)
+        lora_b = torch.randn(num_slots, out_dim, rank, dtype=torch.float32)
+        lora_a[0].zero_()
+        lora_b[0].zero_()
+        rank_pos = torch.randint(1, 30, (num_slots, rank), dtype=torch.long)
+        rank_pos[0].zero_()
+
+        for n_tok in (16, 600):
+            x = torch.randn(n_tok, in_dim, dtype=torch.float32)
+            slots = torch.randint(0, num_slots, (n_tok,), dtype=torch.long)
+            pslots = torch.randint(0, 6, (n_tok,), dtype=torch.long)
+            max_p = torch.randint(5, 30, (n_tok,), dtype=torch.long)
+            ref = _legacy_stacked_multislot_lora_delta(
+                x, lora_a, lora_b, slots, pslots, torch.float32, rank_pos=rank_pos, token_max_pos=max_p
+            )
+            got = _fused_multislot_lora_delta(
+                x, lora_a, lora_b, slots, pslots, torch.float32, rank_pos=rank_pos, token_max_pos=max_p
+            )
+            self.assertTrue(torch.allclose(got, ref, atol=1e-4), f"Mismatch at n_tok={n_tok}")
+
+    def test_l0_l2_l3_eviction_and_reload_preserves_temporal_rank_positions_and_router(self):
+        from tinyvllm.lora import TemporalPositionalSliceRouter
+
+        mini = _make_mini_model()
+        install_qkv_lora_pools(mini, max_slots=1, rank=4)
+        install_mlp_down_lora_pools(mini, max_slots=1, rank=4)
+
+        router = TemporalPositionalSliceRouter(hidden_size=16, slice_positions=[10, 24], proj_dim=32, pe_dim=16)
+        r_state = router.export_state()
+
+        with tempfile.TemporaryDirectory() as tmp_l3:
+            mgr = HierarchicalParametricCacheManager(max_gpu_slots=1, max_l2_entries=1, l3_cache_dir=tmp_l3)
+            ad_t = _rand_adapter(rank=4, include_mlp=True, seed=601)
+            ad_other = _rand_adapter(rank=4, include_mlp=True, seed=602)
+
+            mgr.register_entry(
+                "temporal_tenant",
+                ad_t,
+                long_prefix_ids=[11, 12, 13, 14],
+                short_prefix_ids=[11],
+                alpha=8.0,
+                rank=4,
+                promote_threshold=1,
+                rank_positions=[10, 10, 24, 24],
+                temporal_router_state=r_state,
+            )
+            mgr.register_entry(
+                "evictor_tenant",
+                ad_other,
+                long_prefix_ids=[21, 22, 23, 24],
+                short_prefix_ids=[21],
+                alpha=8.0,
+                rank=4,
+                promote_threshold=1,
+            )
+            self.assertEqual(mgr.entry_tier("temporal_tenant"), "L3_DISK")
+
+            res = mgr.route_prompt(mini, [11, 12, 13, 14, 55, 56])
+            self.assertEqual(res["lora_slot_id"], 1)
+            self.assertIn(res["lora_max_pos"], (10, 24))
+            qkv_pos = mini.model.layers[0].self_attn.qkv_proj.qkv_lora_pool.lora_rank_pos[1].tolist()
+            mlp_pos = mini.model.layers[0].mlp.down_proj.mlp_lora_pool.lora_rank_pos[1].tolist()
+            self.assertEqual(qkv_pos, [10, 10, 24, 24])
+            self.assertEqual(mlp_pos, [10, 10, 24, 24])
+
+    def test_full_7module_l0_l2_l3_eviction_and_reload_preserves_all_projections(self):
+        from tinyvllm.layers.linear import MergedColumnParallelLinear, QKVParallelLinear, RowParallelLinear
+        from tinyvllm.lora import install_full_7module_lora_pools
+        from tinyvllm.utils.context import reset_context, set_context
+
+        class MiniFull7(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.model = nn.Module()
+                self.model.embed_tokens = nn.Embedding(64, 16)
+                layer = nn.Module()
+                layer.self_attn = nn.Module()
+                layer.self_attn.qkv_proj = QKVParallelLinear(16, 8, 2, 1, bias=False)
+                layer.self_attn.o_proj = RowParallelLinear(16, 16, bias=False)
+                layer.mlp = nn.Module()
+                layer.mlp.gate_up_proj = MergedColumnParallelLinear(16, [32, 32], bias=False)
+                layer.mlp.down_proj = RowParallelLinear(32, 16, bias=False)
+                self.model.layers = nn.ModuleList([layer])
+
+        torch.manual_seed(777)
+        with mock.patch("torch.distributed.get_world_size", return_value=1), mock.patch(
+            "torch.distributed.get_rank", return_value=0
+        ):
+            mini = MiniFull7().to(dtype=torch.bfloat16)
+        with torch.no_grad():
+            for param in mini.parameters():
+                nn.init.normal_(param, mean=0.0, std=0.02)
+
+        install_qkv_lora_pools(mini, max_slots=1, rank=4, enable_k_lora=True)
+        install_mlp_down_lora_pools(mini, max_slots=1, rank=4)
+        install_full_7module_lora_pools(mini, max_slots=1, rank=4)
+
+        ad_7 = {
+            "model.layers.0.self_attn.q_proj.adapter_a": torch.randn(4, 16) * 0.2,
+            "model.layers.0.self_attn.q_proj.adapter_b": torch.randn(16, 4) * 0.2,
+            "model.layers.0.self_attn.k_proj.adapter_a": torch.randn(4, 16) * 0.2,
+            "model.layers.0.self_attn.k_proj.adapter_b": torch.randn(8, 4) * 0.2,
+            "model.layers.0.self_attn.v_proj.adapter_a": torch.randn(4, 16) * 0.2,
+            "model.layers.0.self_attn.v_proj.adapter_b": torch.randn(8, 4) * 0.2,
+            "model.layers.0.self_attn.o_proj.adapter_a": torch.randn(4, 16) * 0.2,
+            "model.layers.0.self_attn.o_proj.adapter_b": torch.randn(16, 4) * 0.2,
+            "model.layers.0.mlp.gate_proj.adapter_a": torch.randn(4, 16) * 0.2,
+            "model.layers.0.mlp.gate_proj.adapter_b": torch.randn(32, 4) * 0.2,
+            "model.layers.0.mlp.up_proj.adapter_a": torch.randn(4, 16) * 0.2,
+            "model.layers.0.mlp.up_proj.adapter_b": torch.randn(32, 4) * 0.2,
+            "model.layers.0.mlp.down_proj.adapter_a": torch.randn(4, 32) * 0.2,
+            "model.layers.0.mlp.down_proj.adapter_b": torch.randn(16, 4) * 0.2,
+        }
+        ad_3_evictor = _rand_adapter(rank=4, include_mlp=True, seed=809)
+        x_in = torch.randn(2, 16, dtype=torch.bfloat16)
+
+        with tempfile.TemporaryDirectory() as tmp_l3:
+            mgr = HierarchicalParametricCacheManager(max_gpu_slots=1, max_l2_entries=1, l3_cache_dir=tmp_l3)
+            mgr.register_entry("rule_7mod", ad_7, long_prefix_ids=[1, 2, 3], short_prefix_ids=[1], alpha=8.0, rank=4, promote_threshold=1)
+            mgr.route_prompt(mini, [1, 2, 3, 9])
+
+            lyr = mini.model.layers[0]
+            with mock.patch("torch.distributed.get_world_size", return_value=1):
+                try:
+                    set_context(True, lora_token_slot_ids=torch.tensor([1, 1], dtype=torch.int64))
+                    pre_qkv = lyr.self_attn.qkv_proj(x_in).clone()
+                    pre_o = lyr.self_attn.o_proj(x_in).clone()
+                    pre_gu = lyr.mlp.gate_up_proj(x_in).clone()
+                    pre_ag = lyr.mlp.gate_up_proj.gate_up_lora_pool.lora_a_gate.clone()
+                    pre_bg = lyr.mlp.gate_up_proj.gate_up_lora_pool.lora_b_gate.clone()
+                finally:
+                    reset_context()
+
+            mgr.register_entry("evictor_a", ad_3_evictor, long_prefix_ids=[4, 5, 6], short_prefix_ids=[4], alpha=8.0, rank=4, promote_threshold=1)
+            mgr.route_prompt(mini, [4, 5, 6, 9])
+            mgr.register_entry("evictor_b", ad_3_evictor, long_prefix_ids=[7, 8, 9], short_prefix_ids=[7], alpha=8.0, rank=4, promote_threshold=1)
+            mgr.route_prompt(mini, [7, 8, 9, 10])
+            self.assertEqual(mgr.entry_tier("rule_7mod"), "L3_DISK")
+
+            mgr.route_prompt(mini, [1, 2, 3, 9])
+            with mock.patch("torch.distributed.get_world_size", return_value=1):
+                try:
+                    set_context(True, lora_token_slot_ids=torch.tensor([1, 1], dtype=torch.int64))
+                    post_qkv = lyr.self_attn.qkv_proj(x_in)
+                    post_o = lyr.self_attn.o_proj(x_in)
+                    post_gu = lyr.mlp.gate_up_proj(x_in)
+                    post_ag = lyr.mlp.gate_up_proj.gate_up_lora_pool.lora_a_gate
+                    post_bg = lyr.mlp.gate_up_proj.gate_up_lora_pool.lora_b_gate
+                finally:
+                    reset_context()
+
+            self.assertTrue(torch.equal(pre_ag, post_ag))
+            self.assertTrue(torch.equal(pre_bg, post_bg))
+            self.assertTrue(torch.allclose(pre_qkv.float(), post_qkv.float(), atol=1e-4, rtol=1e-4))
+            self.assertTrue(torch.allclose(pre_o.float(), post_o.float(), atol=1e-4, rtol=1e-4))
+            self.assertTrue(torch.allclose(pre_gu.float(), post_gu.float(), atol=1e-4, rtol=1e-4))
 
 
 if __name__ == "__main__":

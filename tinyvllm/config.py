@@ -204,6 +204,7 @@ class Config:
     prefix_lora_max_slots: int = 0                      # >0 时启用多槽位 Prefix-to-LoRA 参数化卸载池
     prefix_lora_rank: int = 8                           # 多槽位 LoRA 最大低秩维度（兼容更小 rank 自动零填充）
     prefix_lora_enable_mlp: bool = False                # True 时同步为各层 mlp.down_proj 安装多槽位旁路池
+    prefix_lora_enable_full_kv_mlp: bool = False        # True 时启用全 7 投影 (q,k,v,o,gate,up,down) 多槽位池
 
     # 在默认的构造函数之后自动启用，用于补充缺少的初始化逻辑
     def __post_init__(self):
@@ -1150,3 +1151,5 @@ class Config:
             raise ValueError("prefix_lora_rank must be a positive integer")
         if not isinstance(self.prefix_lora_enable_mlp, bool):
             raise ValueError("prefix_lora_enable_mlp must be a boolean")
+        if not isinstance(self.prefix_lora_enable_full_kv_mlp, bool):
+            raise ValueError("prefix_lora_enable_full_kv_mlp must be a boolean")

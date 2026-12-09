@@ -3862,13 +3862,15 @@ class LLMEngine:
                 self._recapture_cudagraph_on_rank_growth()
             prompt = route_res["rewritten_ids"]
             if route_res["lora_slot_id"] > 0 or route_res["lora_parent_slot_id"] > 0:
+                cur_mp = int(getattr(sampling_params, "lora_max_pos", 2147483647))
+                routed_mp = int(route_res.get("lora_max_pos", 2147483647)) if cur_mp == 2147483647 else cur_mp
                 sampling_params = SamplingParams(
                     temperature=sampling_params.temperature,
                     max_tokens=sampling_params.max_tokens,
                     ignore_eos=sampling_params.ignore_eos,
                     lora_slot_id=int(route_res["lora_slot_id"]),
                     lora_parent_slot_id=int(route_res["lora_parent_slot_id"]),
-                    lora_max_pos=int(getattr(sampling_params, "lora_max_pos", 2147483647)),
+                    lora_max_pos=routed_mp,
                 )
         elif registry is not None and registry.max_slots > 0:
             rewritten_prompt, resolved_slot = registry.match_and_rewrite(

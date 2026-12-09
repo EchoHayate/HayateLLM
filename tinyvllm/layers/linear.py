@@ -689,6 +689,22 @@ class MergedColumnParallelLinear(ColumnParallelLinear):         #针对FFN的gat
         param_data.copy_(loaded_weight)
         #param表示空容器 loaded_weight表示实际权重
 
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = super().forward(x)
+        pool = getattr(self, "gate_up_lora_pool", None)
+        if pool is not None:
+            ctx = get_context()
+            slot_ids = ctx.lora_token_slot_ids
+            if slot_ids is not None:
+                return pool.apply(
+                    x,
+                    out,
+                    slot_ids,
+                    parent_slot_ids=ctx.lora_parent_token_slot_ids,
+                    token_max_pos=ctx.lora_token_max_pos,
+                )
+        return out
+
 
 class ReplicatedMergedColumnParallelLinear(ReplicatedLinear):
 
@@ -859,6 +875,22 @@ class SegmentedColumnParallelLinear(ColumnParallelLinear):
             global_offset += global_size
         local_weight = torch.cat(source_shards, dim=0)
         param.data.copy_(local_weight)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = super().forward(x)
+        pool = getattr(self, "gate_up_lora_pool", None)
+        if pool is not None:
+            ctx = get_context()
+            slot_ids = ctx.lora_token_slot_ids
+            if slot_ids is not None:
+                return pool.apply(
+                    x,
+                    out,
+                    slot_ids,
+                    parent_slot_ids=ctx.lora_parent_token_slot_ids,
+                    token_max_pos=ctx.lora_token_max_pos,
+                )
+        return out
 
 
 

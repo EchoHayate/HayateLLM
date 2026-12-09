@@ -12,7 +12,9 @@ import torch
 from torch import nn
 
 from tinyvllm.lora.prefix_lora_manager import (
+    _discover_gate_up_modules,
     _discover_mlp_down_modules,
+    _discover_o_proj_modules,
     _discover_qkv_modules,
     clear_tinyvllm_lora_slot,
 )
@@ -34,7 +36,10 @@ class HierarchicalCacheEntry:
     hit_count: int = 0
     last_access_tick: int = 0
     l0_slot_id: int = 0
+    rank_positions: tuple[int, ...] | None = None
+    temporal_router_state: dict | None = field(default=None, repr=False)
     l2_tensors: dict[str, torch.Tensor] | None = field(default=None, repr=False)
+    l2_rank_pos_pin: torch.Tensor | None = field(default=None, repr=False)
     l3_path: Path | None = None
     l3_sha256: str | None = None
 
@@ -63,9 +68,12 @@ class HierarchicalParametricCacheManager:
         self._entries: dict[str, HierarchicalCacheEntry] = {}
         self._l0_slot_to_key: dict[int, str] = {}
         self._l2_lru_keys: list[str] = []
+        self._routers: dict[str, object] = {}
         self._tick: int = 0
         self._cached_model_id: int | None = None
         self._cached_qkv_mods: list = []
+        self._cached_o_mods: dict = {}
+        self._cached_gu_mods: dict = {}
         self._cached_down_mods: dict = {}
 
         self._stats = {
@@ -103,6 +111,17 @@ class HierarchicalParametricCacheManager:
             packed[k] = cpu_bf16
         return packed
 
+    def _prepare_rank_pos_pin(self, rank_positions: Sequence[int] | None, rank: int) -> torch.Tensor | None:
+        if rank_positions is None:
+            return None
+        pos_list = [int(v) for v in rank_positions]
+        if len(pos_list) != int(rank):
+            raise ValueError("rank_positions length must match rank")
+        t_pos = torch.tensor(pos_list, dtype=torch.long, device="cpu").contiguous()
+        if self.pin_host_memory:
+            t_pos = t_pos.pin_memory()
+        return t_pos
+
     def _spill_l2_to_l3(self, entry: HierarchicalCacheEntry) -> None:
         if entry.l2_tensors is None:
             return
@@ -111,7 +130,14 @@ class HierarchicalParametricCacheManager:
         if entry.l3_path is None or not entry.l3_path.exists():
             buf = io.BytesIO()
             plain_cpu = {k: v.detach().cpu() for k, v in entry.l2_tensors.items()}
-            torch.save({"adapter": plain_cpu, "alpha": entry.alpha, "rank": entry.rank}, buf)
+            payload = {
+                "adapter": plain_cpu,
+                "alpha": entry.alpha,
+                "rank": entry.rank,
+                "rank_positions": list(entry.rank_positions) if entry.rank_positions is not None else None,
+                "temporal_router_state": entry.temporal_router_state,
+            }
+            torch.save(payload, buf)
             raw = buf.getvalue()
             target = self.l3_cache_dir / f"{entry.key}.l3.pt"
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -123,6 +149,7 @@ class HierarchicalParametricCacheManager:
             entry.l3_path = target
             entry.l3_sha256 = _sha256_bytes(raw)
         entry.l2_tensors = None
+        entry.l2_rank_pos_pin = None
         if entry.key in self._l2_lru_keys:
             self._l2_lru_keys.remove(entry.key)
         self._stats["l2_to_l3_demotions"] += 1
@@ -157,6 +184,12 @@ class HierarchicalParametricCacheManager:
         entry.l2_tensors = self._prepare_l2_tensors(
             loaded["adapter"], alpha=entry.alpha, rank=entry.rank, already_prescaled=True
         )
+        rpos = loaded.get("rank_positions")
+        if rpos is not None:
+            entry.rank_positions = tuple(int(v) for v in rpos)
+            entry.l2_rank_pos_pin = self._prepare_rank_pos_pin(entry.rank_positions, entry.rank)
+        if loaded.get("temporal_router_state") is not None:
+            entry.temporal_router_state = loaded["temporal_router_state"]
         self._stats["l3_to_l2_reloads"] += 1
         self._touch_l2(entry.key, protected_keys)
 
@@ -171,6 +204,8 @@ class HierarchicalParametricCacheManager:
         alpha: float = 16.0,
         rank: int = 8,
         promote_threshold: int = 2,
+        rank_positions: Sequence[int] | None = None,
+        temporal_router_state: dict | None = None,
     ) -> HierarchicalCacheEntry:
         if not key or not isinstance(key, str):
             raise ValueError("key must be a non-empty string")
@@ -181,6 +216,8 @@ class HierarchicalParametricCacheManager:
         if not long_tup or len(long_tup) <= len(short_tup):
             raise ValueError("long_prefix_ids must be non-empty and strictly longer than short_prefix_ids")
 
+        rpos_tup = tuple(int(v) for v in rank_positions) if rank_positions is not None else None
+        rpos_pin = self._prepare_rank_pos_pin(rpos_tup, int(rank))
         entry = HierarchicalCacheEntry(
             key=key,
             long_prefix=long_tup,
@@ -189,9 +226,12 @@ class HierarchicalParametricCacheManager:
             rank=int(rank),
             promote_threshold=max(1, int(promote_threshold)),
             parent_key=parent_key,
+            rank_positions=rpos_tup,
+            temporal_router_state=temporal_router_state,
             l2_tensors=self._prepare_l2_tensors(
                 adapter_tensors, alpha=float(alpha), rank=int(rank), already_prescaled=False
             ),
+            l2_rank_pos_pin=rpos_pin,
         )
         self._entries[key] = entry
         self._touch_l2(key)
@@ -245,10 +285,13 @@ class HierarchicalParametricCacheManager:
 
         if self._cached_model_id != id(model):
             self._cached_qkv_mods = _discover_qkv_modules(model)
+            self._cached_o_mods = _discover_o_proj_modules(model)
+            self._cached_gu_mods = _discover_gate_up_modules(model)
             self._cached_down_mods = _discover_mlp_down_modules(model)
             self._cached_model_id = id(model)
 
         l2_d = entry.l2_tensors
+        pos_pin = entry.l2_rank_pos_pin
         expanded_flag = False
 
         def _fast_dma_copy() -> None:
@@ -256,22 +299,59 @@ class HierarchicalParametricCacheManager:
             for layer_idx, qkv_mod in self._cached_qkv_mods:
                 pool = qkv_mod.qkv_lora_pool
                 q_p = f"model.layers.{layer_idx}.self_attn.q_proj"
+                k_p = f"model.layers.{layer_idx}.self_attn.k_proj"
                 v_p = f"model.layers.{layer_idx}.self_attn.v_proj"
+                ak_pin = l2_d.get(f"{k_p}.adapter_a")
+                bk_pin = l2_d.get(f"{k_p}.adapter_b")
                 if pool.load_prescaled_bf16_fast(
                     slot_id,
                     l2_d[f"{q_p}.adapter_a"],
                     l2_d[f"{q_p}.adapter_b"],
                     l2_d[f"{v_p}.adapter_a"],
                     l2_d[f"{v_p}.adapter_b"],
+                    rank_positions_pin=pos_pin,
+                    a_k_pin=ak_pin,
+                    b_k_pin=bk_pin,
                 ):
                     expanded_flag = True
+
+                o_mod = self._cached_o_mods.get(layer_idx)
+                if o_mod is not None and getattr(o_mod, "mlp_lora_pool", None) is not None:
+                    o_p = f"model.layers.{layer_idx}.self_attn.o_proj"
+                    if f"{o_p}.adapter_a" in l2_d and f"{o_p}.adapter_b" in l2_d:
+                        if o_mod.mlp_lora_pool.load_prescaled_bf16_fast(
+                            slot_id, l2_d[f"{o_p}.adapter_a"], l2_d[f"{o_p}.adapter_b"], rank_positions_pin=pos_pin
+                        ):
+                            expanded_flag = True
+                    else:
+                        o_mod.mlp_lora_pool.clear_slot(slot_id)
+
+                gu_mod = self._cached_gu_mods.get(layer_idx)
+                if gu_mod is not None and getattr(gu_mod, "gate_up_lora_pool", None) is not None:
+                    g_p = f"model.layers.{layer_idx}.mlp.gate_proj"
+                    u_p = f"model.layers.{layer_idx}.mlp.up_proj"
+                    if f"{g_p}.adapter_a" in l2_d and f"{u_p}.adapter_a" in l2_d:
+                        if gu_mod.gate_up_lora_pool.load_prescaled_bf16_fast(
+                            slot_id,
+                            l2_d[f"{g_p}.adapter_a"],
+                            l2_d[f"{g_p}.adapter_b"],
+                            l2_d[f"{u_p}.adapter_a"],
+                            l2_d[f"{u_p}.adapter_b"],
+                            rank_positions_pin=pos_pin,
+                        ):
+                            expanded_flag = True
+                    else:
+                        gu_mod.gate_up_lora_pool.clear_slot(slot_id)
+
                 d_mod = self._cached_down_mods.get(layer_idx)
                 if d_mod is not None and getattr(d_mod, "mlp_lora_pool", None) is not None:
                     d_p = f"model.layers.{layer_idx}.mlp.down_proj"
                     ak = f"{d_p}.adapter_a"
                     bk = f"{d_p}.adapter_b"
                     if ak in l2_d and bk in l2_d:
-                        if d_mod.mlp_lora_pool.load_prescaled_bf16_fast(slot_id, l2_d[ak], l2_d[bk]):
+                        if d_mod.mlp_lora_pool.load_prescaled_bf16_fast(
+                            slot_id, l2_d[ak], l2_d[bk], rank_positions_pin=pos_pin
+                        ):
                             expanded_flag = True
                     else:
                         d_mod.mlp_lora_pool.clear_slot(slot_id)
@@ -358,12 +438,25 @@ class HierarchicalParametricCacheManager:
             tier_tag = "L0_GPU_PROMOTED"
 
         rewritten = list(matched.short_prefix) + p_list[len(matched.long_prefix) :]
+        resolved_max_pos = 2147483647
+        if matched.temporal_router_state is not None:
+            if matched.key not in self._routers:
+                from tinyvllm.lora.temporal_router import TemporalPositionalSliceRouter
+
+                emb_dev = model.model.embed_tokens.weight.device
+                self._routers[matched.key] = TemporalPositionalSliceRouter.from_exported_state(
+                    matched.temporal_router_state, device=emb_dev
+                )
+            router_obj = self._routers[matched.key]
+            pred_p, _pr = router_obj.predict_max_pos_from_token_ids(rewritten, model.model.embed_tokens.weight)
+            resolved_max_pos = int(pred_p)
         return {
             "matched_key": matched.key,
             "served_tier": tier_tag,
             "rewritten_ids": rewritten,
             "lora_slot_id": child_slot,
             "lora_parent_slot_id": parent_slot,
+            "lora_max_pos": resolved_max_pos,
             "h2d_swap_ms": self._stats["last_h2d_swap_ms"] if swapped else 0.0,
             "rank_expanded": any_expanded,
         }
