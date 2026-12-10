@@ -94,4 +94,14 @@
 | **快速编译与 OPD** | `tinyvllm/lora/fast_compile_routes.py`, `attention_matching_lora.py`, `semi_opd_distiller.py` | 顺风车稀疏 KL、逐层闭式解、AM 闭式核、英伟达 `Semi-OPD / PivotOPD` |
 | **本地全量单测** | `tools/test_*.py`（共 44 项单测） | 一键验证：`python3 -B -m unittest discover -s tools -p "test_*.py"` |
 | **实测证据回执** | `artifacts/hierarchical_cache_v1/*.json` | 全部 A100 原始评测 JSON（均已通过零敏感信息扫描） |
-| **全流程对话实录** | `docs/research_chronicle/2026-12-09-full-sanitized-dialogue-transcript.md` | 185 轮完整用户-助手问答实录（脱敏可跨电脑携带） |
+| **全流程对话实录** | `docs/research_chronicle/2026-12-09-full-sanitized-dialogue-transcript.md` | 187 轮完整用户-助手问答实录（脱敏可跨电脑携带） |
+
+---
+
+## 四、核心术语速查：`AM-KV` 压缩 vs 固定秩 $O(1)$ 真 LoRA
+
+- **`AM-KV`（Attention Matching KV 压缩，`arXiv:2602.16284` + 我们的非均匀头配额 `INT8` 扩展，代码见 `tinyvllm/lora/attention_matching_lora.py` 与 `parametric_kv_weights.py`）**：
+  - **怎么算（0 步反向传播，纯数学闭式解 20~60 秒）**：① 按 288 个 KV 头的查表敏感度分配保留预算 $M$（高敏感检索头满配保留，冗余语法头压至 10%~20%），用正交匹配追踪选出代表性 Key；② 用非负最小二乘解出注意力质量补偿偏置 $+\beta_j$（修补删词导致的 `Softmax` 分母塌陷）；③ 用闭式岭回归重算保留槽位的 Value（把被删词元的信息线性吸收进保留槽位）并量化为 `INT8`。
+  - **定位与复杂度**：保留了 `Softmax` 精确寻址开关，在医疗/法律 `N=200` 多分支数字表上可实现省 `70.2%` 显存且统计真无损（`86.5% / 98.0%`）；但保留槽位数仍随文档长度 $T$ 按比例线性增长（**$O(T)$ 压缩 KV**）。
+- **固定秩 $O(1)$ 真 LoRA（`HiTeP` 时序残差切片，代码见 `tinyvllm/lora/prefix_lora_manager.py`）**：
+  - 参数体积恒定（与原文档多长无关），多租户解码 $O(1)$ 极速且在 `TP=4` 下零额外跨卡通信，最擅长压缩**推理套路（`BBH` 0.6B–72B 全程无损）与多轮状态改口（`LongMemEval`）**。
