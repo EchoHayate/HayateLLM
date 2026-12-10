@@ -529,6 +529,124 @@ class HierarchicalParametricCacheUnitTests(unittest.TestCase):
             self.assertTrue(torch.allclose(pre_o.float(), post_o.float(), atol=1e-4, rtol=1e-4))
             self.assertTrue(torch.allclose(pre_gu.float(), post_gu.float(), atol=1e-4, rtol=1e-4))
 
+    def test_lookahead_layer_pipelined_l2_swap_deferred_tail_and_exactness(self):
+        from tinyvllm.layers.linear import MergedColumnParallelLinear
+        from tinyvllm.lora import install_full_7module_lora_pools
+
+        def _make_8layer_7mod() -> nn.Module:
+            class Mini8(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.model = nn.Module()
+                    self.model.embed_tokens = nn.Embedding(128, 16)
+                    layers = []
+                    for _ in range(8):
+                        lyr = nn.Module()
+                        lyr.self_attn = nn.Module()
+                        lyr.self_attn.qkv_proj = QKVParallelLinear(16, 8, 2, 1, bias=False)
+                        lyr.self_attn.o_proj = RowParallelLinear(16, 16, bias=False)
+                        lyr.mlp = nn.Module()
+                        lyr.mlp.gate_up_proj = MergedColumnParallelLinear(16, [32, 32], bias=False)
+                        lyr.mlp.down_proj = RowParallelLinear(32, 16, bias=False)
+                        layers.append(lyr)
+                    self.model.layers = nn.ModuleList(layers)
+
+            with mock.patch("torch.distributed.get_world_size", return_value=1), mock.patch(
+                "torch.distributed.get_rank", return_value=0
+            ):
+                m = Mini8().to(dtype=torch.bfloat16)
+            torch.manual_seed(901)
+            for p in m.parameters():
+                nn.init.normal_(p, std=0.04)
+            install_qkv_lora_pools(m, max_slots=2, rank=4, enable_k_lora=True)
+            install_mlp_down_lora_pools(m, max_slots=2, rank=4)
+            install_full_7module_lora_pools(m, max_slots=2, rank=4)
+            return m
+
+        def _rand_8layer_7mod(seed: int) -> dict[str, torch.Tensor]:
+            g = torch.Generator().manual_seed(seed)
+            ad = {}
+            for li in range(8):
+                pa = f"model.layers.{li}.self_attn"
+                pm = f"model.layers.{li}.mlp"
+                ad[f"{pa}.q_proj.adapter_a"] = torch.randn((4, 16), generator=g) * 0.15
+                ad[f"{pa}.q_proj.adapter_b"] = torch.randn((16, 4), generator=g) * 0.15
+                ad[f"{pa}.k_proj.adapter_a"] = torch.randn((4, 16), generator=g) * 0.15
+                ad[f"{pa}.k_proj.adapter_b"] = torch.randn((8, 4), generator=g) * 0.15
+                ad[f"{pa}.v_proj.adapter_a"] = torch.randn((4, 16), generator=g) * 0.15
+                ad[f"{pa}.v_proj.adapter_b"] = torch.randn((8, 4), generator=g) * 0.15
+                ad[f"{pa}.o_proj.adapter_a"] = torch.randn((4, 16), generator=g) * 0.15
+                ad[f"{pa}.o_proj.adapter_b"] = torch.randn((16, 4), generator=g) * 0.15
+                ad[f"{pm}.gate_proj.adapter_a"] = torch.randn((4, 16), generator=g) * 0.15
+                ad[f"{pm}.gate_proj.adapter_b"] = torch.randn((32, 4), generator=g) * 0.15
+                ad[f"{pm}.up_proj.adapter_a"] = torch.randn((4, 16), generator=g) * 0.15
+                ad[f"{pm}.up_proj.adapter_b"] = torch.randn((32, 4), generator=g) * 0.15
+                ad[f"{pm}.down_proj.adapter_a"] = torch.randn((4, 32), generator=g) * 0.15
+                ad[f"{pm}.down_proj.adapter_b"] = torch.randn((16, 4), generator=g) * 0.15
+            return ad
+
+        def _run_8layers(mod: nn.Module, x: torch.Tensor, slot_ids: torch.Tensor) -> torch.Tensor:
+            h = x.clone()
+            with mock.patch("torch.distributed.get_world_size", return_value=1):
+                try:
+                    set_context(True, lora_token_slot_ids=slot_ids)
+                    for lyr in mod.model.layers:
+                        qkv = lyr.self_attn.qkv_proj(h)
+                        o_in = qkv[:, :16]
+                        h = h + lyr.self_attn.o_proj(o_in)
+                        gu = lyr.mlp.gate_up_proj(h)
+                        act = torch.nn.functional.silu(gu[:, :32]) * gu[:, 32:]
+                        h = h + lyr.mlp.down_proj(act)
+                finally:
+                    reset_context()
+            return h
+
+        mod_sync = _make_8layer_7mod()
+        mod_pipe = _make_8layer_7mod()
+        ad_t1 = _rand_8layer_7mod(1001)
+        ad_t2 = _rand_8layer_7mod(1002)
+        ad_t3 = _rand_8layer_7mod(1003)
+
+        mgr_sync = HierarchicalParametricCacheManager(max_gpu_slots=2, max_l2_entries=8, enable_layer_pipelined_h2d=False)
+        mgr_pipe = HierarchicalParametricCacheManager(
+            max_gpu_slots=2, max_l2_entries=8, enable_layer_pipelined_h2d=True, lookahead_layers=2, pipeline_group_layers=2
+        )
+        for mgr in (mgr_sync, mgr_pipe):
+            mgr.register_entry("t1", ad_t1, long_prefix_ids=[10, 11, 12], short_prefix_ids=[10], alpha=8.0, rank=4, promote_threshold=1)
+            mgr.register_entry("t2", ad_t2, long_prefix_ids=[20, 21, 22], short_prefix_ids=[20], alpha=8.0, rank=4, promote_threshold=1)
+            mgr.register_entry("t3", ad_t3, long_prefix_ids=[30, 31, 32], short_prefix_ids=[30], alpha=8.0, rank=4, promote_threshold=1)
+
+        r_sync = mgr_sync.route_prompt(mod_sync, [10, 11, 12, 99])
+        r_pipe = mgr_pipe.route_prompt(mod_pipe, [10, 11, 12, 99])
+        self.assertEqual(r_sync["lora_slot_id"], r_pipe["lora_slot_id"])
+        slot1 = r_pipe["lora_slot_id"]
+
+        # Verify genuine 2-layer lookahead: before forward(), Layers 0..1 are loaded while Layers 2..7 await Layer 1 trigger!
+        self.assertGreater(float(mod_pipe.model.layers[0].self_attn.qkv_proj.qkv_lora_pool.lora_a_q[slot1].abs().max()), 0.0)
+        self.assertGreater(float(mod_pipe.model.layers[1].self_attn.qkv_proj.qkv_lora_pool.lora_a_q[slot1].abs().max()), 0.0)
+        self.assertEqual(float(mod_pipe.model.layers[2].self_attn.qkv_proj.qkv_lora_pool.lora_a_q[slot1].abs().max()), 0.0)
+        self.assertEqual(len(mgr_pipe._layer_barriers[1].deferred_tail_callbacks), 1)
+
+        torch.manual_seed(777)
+        x_in = torch.randn(3, 16, dtype=torch.bfloat16)
+        slots_t = torch.tensor([0, slot1, slot1], dtype=torch.int64)
+        out_sync = _run_8layers(mod_sync, x_in, slots_t)
+        out_pipe = _run_8layers(mod_pipe, x_in, slots_t)
+        self.assertTrue(torch.equal(out_sync, out_pipe))
+        self.assertEqual(mgr_pipe._layer_barriers[1].tail_dispatch_count, 1)
+        self.assertEqual(len(mgr_pipe._layer_barriers[1].deferred_tail_callbacks), 0)
+        for li in range(8):
+            self.assertGreaterEqual(mgr_pipe._layer_barriers[li].wait_count, 1)
+
+        # Verify back-to-back swaps + L0 LRU eviction without intervening forward() stay 100% consistent!
+        mgr_sync.route_prompt(mod_sync, [20, 21, 22, 99])
+        r3_sync = mgr_sync.route_prompt(mod_sync, [30, 31, 32, 99])
+        mgr_pipe.route_prompt(mod_pipe, [20, 21, 22, 99])
+        r3_pipe = mgr_pipe.route_prompt(mod_pipe, [30, 31, 32, 99])
+        self.assertEqual(r3_sync["lora_slot_id"], r3_pipe["lora_slot_id"])
+        slots_ev = torch.tensor([r3_pipe["lora_slot_id"], 2, 0], dtype=torch.int64)
+        self.assertTrue(torch.equal(_run_8layers(mod_sync, x_in, slots_ev), _run_8layers(mod_pipe, x_in, slots_ev)))
+
 
 if __name__ == "__main__":
     unittest.main()

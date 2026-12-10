@@ -58,6 +58,7 @@ from tinyvllm.lora.parametric_kv_weights import (
 )
 from tinyvllm.lora.prefix_lora_manager import (
     GateUpLoRASlotPool,
+    LayerH2DLookaheadBarrier,
     LinearLoRASlotPool,
     PrefixLoRARegistry,
     QKVLoRASlotPool,

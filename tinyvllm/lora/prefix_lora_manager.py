@@ -8,6 +8,8 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
+from tinyvllm.utils.context import get_context
+
 
 def _legacy_stacked_multislot_lora_delta(
     x_flat: torch.Tensor,
@@ -60,8 +62,18 @@ def _fused_multislot_lora_delta(
     out_dim = lora_b.shape[1]
     work_dtype = lora_a.dtype
     x_work = x_flat.to(dtype=work_dtype)
+    is_capturing = bool(x_flat.is_cuda and torch.cuda.is_current_stream_capturing())
 
-    if num_tokens <= 512:
+    if not is_capturing:
+        ctx = get_context()
+        u_slot = getattr(ctx, "lora_uniform_slot_id", None)
+        if u_slot is not None and parent_slot_long is None:
+            if u_slot <= 0:
+                return torch.zeros(num_tokens, out_dim, dtype=out_dtype, device=x_flat.device)
+            proj_u = F.linear(x_work, lora_a[u_slot])
+            return F.linear(proj_u, lora_b[u_slot]).to(dtype=out_dtype)
+
+    if num_tokens <= 64 or is_capturing:
         x_3d = x_work.unsqueeze(1)
         a_c = lora_a.index_select(0, slot_long)
         b_c = lora_b.index_select(0, slot_long)
@@ -86,11 +98,11 @@ def _fused_multislot_lora_delta(
         if (rank_pos is not None and token_max_pos is not None)
         else None
     )
+    ctx_active = getattr(get_context(), "lora_active_slots", None)
 
-    def _accum_segmented(slots_1d: torch.Tensor, use_pos_gate: bool) -> None:
-        uniq = torch.unique(slots_1d)
-        for s_item in uniq.tolist():
-            s_idx = int(s_item)
+    def _accum_segmented(slots_1d: torch.Tensor, use_pos_gate: bool, known_slots: tuple[int, ...] | None = None) -> None:
+        slot_iter = known_slots if known_slots is not None else [int(v) for v in torch.unique(slots_1d).tolist()]
+        for s_idx in slot_iter:
             if s_idx <= 0:
                 continue
             tok_idx = torch.nonzero(slots_1d == s_idx, as_tuple=False).squeeze(-1)
@@ -101,9 +113,9 @@ def _fused_multislot_lora_delta(
                 proj = proj * (rank_pos[s_idx].unsqueeze(0) <= t_sub).to(dtype=work_dtype)
             out_acc.index_add_(0, tok_idx, F.linear(proj, lora_b[s_idx]))
 
-    _accum_segmented(slot_long, True)
+    _accum_segmented(slot_long, True, ctx_active)
     if parent_slot_long is not None:
-        _accum_segmented(parent_slot_long, False)
+        _accum_segmented(parent_slot_long, False, None)
     return out_acc.to(dtype=out_dtype)
 
 
@@ -275,6 +287,40 @@ class PrefixLoRARegistry:
         return list(prompt_token_ids), 0
 
 
+class LayerH2DLookaheadBarrier:
+    """Per-layer async H2D lookahead barrier inspired by MFlashKV (arXiv:2612.11484).
+
+    Coordinates hardware CUDA Event synchronization between the background PCIe H2D stream
+    and the foreground compute stream, plus deferred tail-layer DMA dispatch right after
+    head-layer base GEMMs saturate GPU SMs.
+    """
+
+    __slots__ = ("layer_idx", "pending_event", "deferred_tail_callbacks", "wait_count", "tail_dispatch_count")
+
+    def __init__(self, layer_idx: int):
+        self.layer_idx = int(layer_idx)
+        self.pending_event = None
+        self.deferred_tail_callbacks: list = []
+        self.wait_count: int = 0
+        self.tail_dispatch_count: int = 0
+
+    def consume_before_compute(self, device: torch.device) -> None:
+        if device.type == "cuda" and torch.cuda.is_current_stream_capturing():
+            return
+        ev = self.pending_event
+        if ev is not None:
+            self.pending_event = None
+            self.wait_count += 1
+            if device.type == "cuda":
+                torch.cuda.current_stream(device).wait_event(ev)
+        if self.deferred_tail_callbacks:
+            callbacks = list(self.deferred_tail_callbacks)
+            self.deferred_tail_callbacks.clear()
+            for cb in callbacks:
+                self.tail_dispatch_count += 1
+                cb()
+
+
 class QKVLoRASlotPool(nn.Module):
     def __init__(
         self,
@@ -298,6 +344,8 @@ class QKVLoRASlotPool(nn.Module):
         self.kv_shard_size = int(kv_shard_size)
         self.total_out_size = self.q_shard_size + 2 * self.kv_shard_size
         self.enable_k_lora = bool(enable_k_lora)
+        self._h2d_barrier: LayerH2DLookaheadBarrier | None = None
+        self._slot_has_rank_pos: list[bool] = [False] * (self.max_slots + 1)
 
         total_rows = self.max_slots + 1
         self.register_buffer(
@@ -424,6 +472,7 @@ class QKVLoRASlotPool(nn.Module):
             if tuple(pos_t.shape) != (r_in,):
                 raise ValueError("rank_positions length must equal adapter rank")
             self.lora_rank_pos[valid_slot, :r_in].copy_(pos_t)
+            self._slot_has_rank_pos[valid_slot] = True
         self.lora_a_q[0].zero_()
         self.lora_b_q[0].zero_()
         self.lora_a_k[0].zero_()
@@ -443,6 +492,7 @@ class QKVLoRASlotPool(nn.Module):
         self.lora_a_v[valid_slot].zero_()
         self.lora_b_v[valid_slot].zero_()
         self.lora_rank_pos[valid_slot].zero_()
+        self._slot_has_rank_pos[valid_slot] = False
 
     @torch.no_grad()
     def load_prescaled_bf16_fast(
@@ -459,20 +509,33 @@ class QKVLoRASlotPool(nn.Module):
         valid_slot = self._check_slot(slot_id)
         r_in = int(a_q_pin.shape[0])
         expanded = self.ensure_rank_capacity(r_in)
-        if r_in < self.rank or a_k_pin is None:
-            self.clear_slot(valid_slot)
-        else:
-            self.lora_rank_pos[valid_slot].zero_()
         self.lora_a_q[valid_slot, :r_in].copy_(a_q_pin, non_blocking=True)
         self.lora_b_q[valid_slot, :, :r_in].copy_(b_q_pin, non_blocking=True)
+        self.lora_a_v[valid_slot, :r_in].copy_(a_v_pin, non_blocking=True)
+        self.lora_b_v[valid_slot, :, :r_in].copy_(b_v_pin, non_blocking=True)
+        if r_in < self.rank:
+            self.lora_a_q[valid_slot, r_in:].zero_()
+            self.lora_b_q[valid_slot, :, r_in:].zero_()
+            self.lora_a_v[valid_slot, r_in:].zero_()
+            self.lora_b_v[valid_slot, :, r_in:].zero_()
         if a_k_pin is not None and b_k_pin is not None:
             self.enable_k_lora = True
             self.lora_a_k[valid_slot, :r_in].copy_(a_k_pin, non_blocking=True)
             self.lora_b_k[valid_slot, :, :r_in].copy_(b_k_pin, non_blocking=True)
-        self.lora_a_v[valid_slot, :r_in].copy_(a_v_pin, non_blocking=True)
-        self.lora_b_v[valid_slot, :, :r_in].copy_(b_v_pin, non_blocking=True)
+            if r_in < self.rank:
+                self.lora_a_k[valid_slot, r_in:].zero_()
+                self.lora_b_k[valid_slot, :, r_in:].zero_()
+        elif self.enable_k_lora:
+            self.lora_a_k[valid_slot].zero_()
+            self.lora_b_k[valid_slot].zero_()
         if rank_positions_pin is not None:
             self.lora_rank_pos[valid_slot, :r_in].copy_(rank_positions_pin, non_blocking=True)
+            if r_in < self.rank:
+                self.lora_rank_pos[valid_slot, r_in:].zero_()
+            self._slot_has_rank_pos[valid_slot] = True
+        elif self._slot_has_rank_pos[valid_slot]:
+            self.lora_rank_pos[valid_slot].zero_()
+            self._slot_has_rank_pos[valid_slot] = False
         return expanded
 
     def apply(
@@ -483,6 +546,8 @@ class QKVLoRASlotPool(nn.Module):
         parent_slot_ids: torch.Tensor | None = None,
         token_max_pos: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        if self._h2d_barrier is not None:
+            self._h2d_barrier.consume_before_compute(x.device)
         orig_out_shape = base_qkv.shape
         x_flat = x.reshape(-1, self.hidden_size)
         out_flat = base_qkv.reshape(-1, self.total_out_size)
@@ -556,6 +621,8 @@ class GateUpLoRASlotPool(nn.Module):
         self.gate_shard_size = int(gate_shard_size)
         self.up_shard_size = int(up_shard_size)
         self.total_out_size = self.gate_shard_size + self.up_shard_size
+        self._h2d_barrier: LayerH2DLookaheadBarrier | None = None
+        self._slot_has_rank_pos: list[bool] = [False] * (self.max_slots + 1)
 
         total_rows = self.max_slots + 1
         self.register_buffer("lora_a_gate", torch.zeros(total_rows, self.rank, self.hidden_size, dtype=dtype, device=device), persistent=False)
@@ -603,6 +670,7 @@ class GateUpLoRASlotPool(nn.Module):
         self.lora_a_up[valid_slot].zero_()
         self.lora_b_up[valid_slot].zero_()
         self.lora_rank_pos[valid_slot].zero_()
+        self._slot_has_rank_pos[valid_slot] = False
 
     @torch.no_grad()
     def load_prescaled_bf16_fast(
@@ -617,16 +685,23 @@ class GateUpLoRASlotPool(nn.Module):
         valid_slot = self._check_slot(slot_id)
         r_in = int(a_gate_pin.shape[0])
         expanded = self.ensure_rank_capacity(r_in)
-        if r_in < self.rank:
-            self.clear_slot(valid_slot)
-        else:
-            self.lora_rank_pos[valid_slot].zero_()
         self.lora_a_gate[valid_slot, :r_in].copy_(a_gate_pin, non_blocking=True)
         self.lora_b_gate[valid_slot, :, :r_in].copy_(b_gate_pin, non_blocking=True)
         self.lora_a_up[valid_slot, :r_in].copy_(a_up_pin, non_blocking=True)
         self.lora_b_up[valid_slot, :, :r_in].copy_(b_up_pin, non_blocking=True)
+        if r_in < self.rank:
+            self.lora_a_gate[valid_slot, r_in:].zero_()
+            self.lora_b_gate[valid_slot, :, r_in:].zero_()
+            self.lora_a_up[valid_slot, r_in:].zero_()
+            self.lora_b_up[valid_slot, :, r_in:].zero_()
         if rank_positions_pin is not None:
             self.lora_rank_pos[valid_slot, :r_in].copy_(rank_positions_pin, non_blocking=True)
+            if r_in < self.rank:
+                self.lora_rank_pos[valid_slot, r_in:].zero_()
+            self._slot_has_rank_pos[valid_slot] = True
+        elif self._slot_has_rank_pos[valid_slot]:
+            self.lora_rank_pos[valid_slot].zero_()
+            self._slot_has_rank_pos[valid_slot] = False
         return expanded
 
     @torch.no_grad()
@@ -654,6 +729,7 @@ class GateUpLoRASlotPool(nn.Module):
         if rank_positions is not None:
             pos_t = torch.as_tensor(rank_positions, dtype=torch.long, device=target_dev)
             self.lora_rank_pos[valid_slot, :r_in].copy_(pos_t)
+            self._slot_has_rank_pos[valid_slot] = True
         self.lora_a_gate[0].zero_()
         self.lora_b_gate[0].zero_()
         self.lora_a_up[0].zero_()
@@ -669,6 +745,8 @@ class GateUpLoRASlotPool(nn.Module):
         parent_slot_ids: torch.Tensor | None = None,
         token_max_pos: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        if self._h2d_barrier is not None:
+            self._h2d_barrier.consume_before_compute(x.device)
         orig_out_shape = base_gate_up.shape
         x_flat = x.reshape(-1, self.hidden_size)
         out_flat = base_gate_up.reshape(-1, self.total_out_size)
@@ -706,6 +784,8 @@ class LinearLoRASlotPool(nn.Module):
         self.rank = int(rank)
         self.in_features = int(in_features)
         self.out_features = int(out_features)
+        self._h2d_barrier: LayerH2DLookaheadBarrier | None = None
+        self._slot_has_rank_pos: list[bool] = [False] * (self.max_slots + 1)
 
         total_rows = self.max_slots + 1
         self.register_buffer(
@@ -783,6 +863,7 @@ class LinearLoRASlotPool(nn.Module):
             if tuple(pos_t.shape) != (r_in,):
                 raise ValueError("rank_positions length must equal adapter rank")
             self.lora_rank_pos[valid_slot, :r_in].copy_(pos_t)
+            self._slot_has_rank_pos[valid_slot] = True
         self.lora_a[0].zero_()
         self.lora_b[0].zero_()
         self.lora_rank_pos[0].zero_()
@@ -794,6 +875,7 @@ class LinearLoRASlotPool(nn.Module):
         self.lora_a[valid_slot].zero_()
         self.lora_b[valid_slot].zero_()
         self.lora_rank_pos[valid_slot].zero_()
+        self._slot_has_rank_pos[valid_slot] = False
 
     @torch.no_grad()
     def load_prescaled_bf16_fast(
@@ -806,14 +888,19 @@ class LinearLoRASlotPool(nn.Module):
         valid_slot = self._check_slot(slot_id)
         r_in = int(a_pin.shape[0])
         expanded = self.ensure_rank_capacity(r_in)
-        if r_in < self.rank:
-            self.clear_slot(valid_slot)
-        else:
-            self.lora_rank_pos[valid_slot].zero_()
         self.lora_a[valid_slot, :r_in].copy_(a_pin, non_blocking=True)
         self.lora_b[valid_slot, :, :r_in].copy_(b_pin, non_blocking=True)
+        if r_in < self.rank:
+            self.lora_a[valid_slot, r_in:].zero_()
+            self.lora_b[valid_slot, :, r_in:].zero_()
         if rank_positions_pin is not None:
             self.lora_rank_pos[valid_slot, :r_in].copy_(rank_positions_pin, non_blocking=True)
+            if r_in < self.rank:
+                self.lora_rank_pos[valid_slot, r_in:].zero_()
+            self._slot_has_rank_pos[valid_slot] = True
+        elif self._slot_has_rank_pos[valid_slot]:
+            self.lora_rank_pos[valid_slot].zero_()
+            self._slot_has_rank_pos[valid_slot] = False
         return expanded
 
     def apply(
@@ -824,6 +911,8 @@ class LinearLoRASlotPool(nn.Module):
         parent_slot_ids: torch.Tensor | None = None,
         token_max_pos: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        if self._h2d_barrier is not None:
+            self._h2d_barrier.consume_before_compute(x.device)
         orig_out_shape = base_out.shape
         x_flat = x.reshape(-1, self.in_features)
         out_flat = base_out.reshape(-1, self.out_features)

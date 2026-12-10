@@ -10246,15 +10246,29 @@ class ModelRunner:
         lora_slot_tensor = None
         lora_parent_slot_tensor = None
         lora_max_pos_tensor = None
+        lora_uniform_slot_id = None
+        lora_active_slots = None
         if getattr(self.config, "prefix_lora_max_slots", 0) > 0:
             lora_token_slots = []
             lora_parent_slots = []
             lora_token_max_pos = []
+            uniq_child = set()
+            has_parent_or_pos = False
             for seq, c_start, c_end in zip(seqs, prefill_chunk_starts, prefill_chunk_ends):
                 span_len = c_end - c_start
-                lora_token_slots.extend([int(getattr(seq, "lora_slot_id", 0))] * span_len)
-                lora_parent_slots.extend([int(getattr(seq, "lora_parent_slot_id", 0))] * span_len)
-                lora_token_max_pos.extend([int(getattr(seq, "lora_max_pos", 2147483647))] * span_len)
+                cs = int(getattr(seq, "lora_slot_id", 0))
+                ps = int(getattr(seq, "lora_parent_slot_id", 0))
+                mp = int(getattr(seq, "lora_max_pos", 2147483647))
+                if span_len > 0:
+                    uniq_child.add(cs)
+                    if ps > 0 or mp != 2147483647:
+                        has_parent_or_pos = True
+                lora_token_slots.extend([cs] * span_len)
+                lora_parent_slots.extend([ps] * span_len)
+                lora_token_max_pos.extend([mp] * span_len)
+            if len(uniq_child) == 1 and not has_parent_or_pos:
+                lora_uniform_slot_id = next(iter(uniq_child))
+            lora_active_slots = tuple(sorted(s for s in uniq_child if s > 0))
             lora_slot_tensor = self._list_to_cuda(lora_token_slots, "lora_token_slot_ids", torch.int64)
             lora_parent_slot_tensor = self._list_to_cuda(lora_parent_slots, "lora_parent_token_slot_ids", torch.int64)
             lora_max_pos_tensor = self._list_to_cuda(lora_token_max_pos, "lora_token_max_pos", torch.int64)
@@ -10310,7 +10324,9 @@ class ModelRunner:
                     ),
                     lora_token_slot_ids=lora_slot_tensor,
                     lora_parent_token_slot_ids=lora_parent_slot_tensor,
-                    lora_token_max_pos=lora_max_pos_tensor)
+                    lora_token_max_pos=lora_max_pos_tensor,
+                    lora_uniform_slot_id=lora_uniform_slot_id,
+                    lora_active_slots=lora_active_slots)
         return input_ids, positions
 
     def prepare_mixed(self, seqs: list[Sequence]):

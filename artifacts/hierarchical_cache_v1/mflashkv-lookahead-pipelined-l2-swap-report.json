@@ -1,0 +1,111 @@
+{
+  "kind": "MFLASHKV_COALESCED_LOOKAHEAD_PIPELINED_L2_TO_L0_SWAP_REPORT",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model": "Qwen3-8B (36 layers, HayateLLM CUDA Graph + Coalesced 2-Slab Lookahead Event Pipeline)",
+  "lookahead_layers": 3,
+  "microbenchmark_profiles": [
+    {
+      "profile": "2mod_qv_r8_7p3mib_prefill512",
+      "adapter_mib": 7.31,
+      "prefill_tokens": 512,
+      "l0_hot_prefill_median_ms": 209.411,
+      "arm1_naive_per_tensor_sync": {
+        "standalone_copy_ms": 15.087,
+        "swap_plus_prefill_ms": 235.764,
+        "exposed_swap_overhead_ms": 26.353
+      },
+      "arm2_coalesced_slab_sync": {
+        "standalone_copy_ms": 0.977,
+        "swap_plus_prefill_ms": 212.55,
+        "exposed_swap_overhead_ms": 3.139
+      },
+      "arm3_mflashkv_lookahead_pipelined": {
+        "host_enqueue_ms": 0.188,
+        "swap_plus_prefill_ms": 209.236,
+        "exposed_swap_overhead_ms": 0.0,
+        "hidden_vs_naive_pct": 100.0,
+        "hidden_vs_coalesced_sync_pct": 100.0
+      },
+      "exact_token_match_all_40_swaps": true
+    },
+    {
+      "profile": "3mod_qvd_r8_16p3mib_prefill512",
+      "adapter_mib": 16.31,
+      "prefill_tokens": 512,
+      "l0_hot_prefill_median_ms": 210.14,
+      "arm1_naive_per_tensor_sync": {
+        "standalone_copy_ms": 17.08,
+        "swap_plus_prefill_ms": 236.713,
+        "exposed_swap_overhead_ms": 26.573
+      },
+      "arm2_coalesced_slab_sync": {
+        "standalone_copy_ms": 1.72,
+        "swap_plus_prefill_ms": 209.87,
+        "exposed_swap_overhead_ms": 0.0
+      },
+      "arm3_mflashkv_lookahead_pipelined": {
+        "host_enqueue_ms": 0.189,
+        "swap_plus_prefill_ms": 211.177,
+        "exposed_swap_overhead_ms": 1.037,
+        "hidden_vs_naive_pct": 96.1,
+        "hidden_vs_coalesced_sync_pct": null
+      },
+      "exact_token_match_all_40_swaps": true
+    },
+    {
+      "profile": "7mod_r16_83p3mib_prefill512",
+      "adapter_mib": 83.25,
+      "prefill_tokens": 512,
+      "l0_hot_prefill_median_ms": 226.108,
+      "arm1_naive_per_tensor_sync": {
+        "standalone_copy_ms": 12.74,
+        "swap_plus_prefill_ms": 257.23,
+        "exposed_swap_overhead_ms": 31.122
+      },
+      "arm2_coalesced_slab_sync": {
+        "standalone_copy_ms": 3.827,
+        "swap_plus_prefill_ms": 228.954,
+        "exposed_swap_overhead_ms": 2.846
+      },
+      "arm3_mflashkv_lookahead_pipelined": {
+        "host_enqueue_ms": 0.208,
+        "swap_plus_prefill_ms": 222.765,
+        "exposed_swap_overhead_ms": 0.0,
+        "hidden_vs_naive_pct": 100.0,
+        "hidden_vs_coalesced_sync_pct": 100.0
+      },
+      "exact_token_match_all_40_swaps": true
+    },
+    {
+      "profile": "7mod_r16_83p3mib_prefill1536",
+      "adapter_mib": 83.25,
+      "prefill_tokens": 1536,
+      "l0_hot_prefill_median_ms": 348.068,
+      "arm1_naive_per_tensor_sync": {
+        "standalone_copy_ms": 12.247,
+        "swap_plus_prefill_ms": 374.944,
+        "exposed_swap_overhead_ms": 26.876
+      },
+      "arm2_coalesced_slab_sync": {
+        "standalone_copy_ms": 3.846,
+        "swap_plus_prefill_ms": 353.581,
+        "exposed_swap_overhead_ms": 5.513
+      },
+      "arm3_mflashkv_lookahead_pipelined": {
+        "host_enqueue_ms": 0.224,
+        "swap_plus_prefill_ms": 350.095,
+        "exposed_swap_overhead_ms": 2.027,
+        "hidden_vs_naive_pct": 92.5,
+        "hidden_vs_coalesced_sync_pct": 63.2
+      },
+      "exact_token_match_all_40_swaps": true
+    }
+  ],
+  "e2e_8tenant_thrashing_2slots_48reqs_83mib_7mod": {
+    "legacy_naive_sync_wall_sec": 31.441,
+    "mflashkv_lookahead_pipelined_wall_sec": 30.113,
+    "wall_saved_ms_per_swap": 27.685,
+    "end_to_end_thrashing_speedup": 1.044,
+    "exact_token_match_all_48_requests": true
+  }
+}

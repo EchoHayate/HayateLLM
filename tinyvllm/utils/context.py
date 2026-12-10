@@ -65,6 +65,8 @@ class Context:
     lora_token_slot_ids: torch.Tensor | None = None
     lora_parent_token_slot_ids: torch.Tensor | None = None
     lora_token_max_pos: torch.Tensor | None = None
+    lora_uniform_slot_id: int | None = None
+    lora_active_slots: tuple[int, ...] | None = None
 
 _CONTEXT = Context()
 
@@ -188,7 +190,9 @@ def set_context(is_prefill=None, cu_seqlens_q=None, cu_seqlens_k=None, max_seqle
                 flash_attn_num_splits: int = 0,
                 lora_token_slot_ids: torch.Tensor | None = None,
                 lora_parent_token_slot_ids: torch.Tensor | None = None,
-                lora_token_max_pos: torch.Tensor | None = None):
+                lora_token_max_pos: torch.Tensor | None = None,
+                lora_uniform_slot_id: int | None = None,
+                lora_active_slots: tuple[int, ...] | None = None):
     global _CONTEXT
     resolved_mode = resolve_attention_mode(is_prefill, mode)
     if am_compact_enable_layers is not None and not isinstance(am_compact_enable_layers, tuple):
@@ -245,6 +249,8 @@ def set_context(is_prefill=None, cu_seqlens_q=None, cu_seqlens_k=None, max_seqle
         lora_token_slot_ids=lora_token_slot_ids,
         lora_parent_token_slot_ids=lora_parent_token_slot_ids,
         lora_token_max_pos=lora_token_max_pos,
+        lora_uniform_slot_id=lora_uniform_slot_id,
+        lora_active_slots=lora_active_slots,
     )
 
 def reset_context():
