@@ -3936,19 +3936,49 @@ class LLMEngine:
         return seq.seq_id
 
     def _recapture_cudagraph_on_rank_growth(self) -> None:
-        prev_dtype = torch.get_default_dtype()
-        model_dtype = getattr(self.model_runner.config.hf_config, "torch_dtype", prev_dtype) or prev_dtype
-        self.model_runner.graphs = {}
-        self.model_runner.graph_pool = None
-        self.model_runner.graph_vars = {}
-        gc.collect()
-        torch.cuda.empty_cache()
-        torch.set_default_dtype(model_dtype)
+        self.model_runner.call("recapture_cudagraph_for_lora")
+
+    def _load_lora_slot_across_tp(
+        self,
+        slot_id: int,
+        adapter_tensors: dict,
+        *,
+        alpha: float,
+        rank: int,
+        rank_positions=None,
+    ) -> dict:
+        if self.model_runner.config.tensor_parallel_size == 1:
+            return load_hf_lora_into_tinyvllm_slot(
+                self.model_runner.model,
+                slot_id,
+                adapter_tensors,
+                alpha=alpha,
+                rank=rank,
+                rank_positions=rank_positions,
+            )
+        import os
+        import tempfile
+        import torch as _torch
+
+        shm_dir = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+        fd, tmp_pt = tempfile.mkstemp(prefix="hayate_tp_lora_", suffix=".pt", dir=shm_dir)
+        os.close(fd)
         try:
-            with torch.device("cuda"):
-                self.model_runner.capture_cudagraph()
+            cpu_dict = {k: v.detach().cpu() for k, v in adapter_tensors.items()}
+            _torch.save(cpu_dict, tmp_pt)
+            return self.model_runner.call(
+                "load_lora_slot_from_file",
+                int(slot_id),
+                tmp_pt,
+                float(alpha),
+                int(rank),
+                rank_positions,
+            )
         finally:
-            torch.set_default_dtype(prev_dtype)
+            try:
+                os.unlink(tmp_pt)
+            except OSError:
+                pass
 
     def register_promoted_prefix_lora(
         self,
@@ -3963,10 +3993,7 @@ class LLMEngine:
         rank_positions=None,
         temporal_router_state: dict | None = None,
     ) -> dict:
-        if self.model_runner.config.tensor_parallel_size != 1:
-            raise NotImplementedError("online register_promoted_prefix_lora currently supports TP=1")
-        receipt = load_hf_lora_into_tinyvllm_slot(
-            self.model_runner.model,
+        receipt = self._load_lora_slot_across_tp(
             slot_id,
             adapter_tensors,
             alpha=alpha,
@@ -4008,10 +4035,7 @@ class LLMEngine:
         rank: int = 8,
         name: str = "",
     ) -> dict:
-        if self.model_runner.config.tensor_parallel_size != 1:
-            raise NotImplementedError("online register_promoted_template_prefix_lora currently supports TP=1")
-        receipt = load_hf_lora_into_tinyvllm_slot(
-            self.model_runner.model,
+        receipt = self._load_lora_slot_across_tp(
             slot_id,
             adapter_tensors,
             alpha=alpha,
@@ -4034,7 +4058,10 @@ class LLMEngine:
         self.prefix_lora_registry.unregister_slot(slot_id)
         if hasattr(self, "_slot_temporal_routers"):
             self._slot_temporal_routers.pop(int(slot_id), None)
-        clear_tinyvllm_lora_slot(self.model_runner.model, slot_id)
+        if self.model_runner.config.tensor_parallel_size == 1:
+            clear_tinyvllm_lora_slot(self.model_runner.model, slot_id)
+        else:
+            self.model_runner.call("clear_lora_slot_on_runner", int(slot_id))
 
     def enable_hierarchical_parametric_cache(
         self,

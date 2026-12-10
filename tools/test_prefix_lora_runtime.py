@@ -347,6 +347,107 @@ class PrefixLoRARuntimeUnitTests(unittest.TestCase):
         self.assertTrue(torch.allclose(m_gu[2, :32], base_gu[2, :32] + exp_dg, atol=1e-5))
         self.assertTrue(torch.allclose(m_gu[2, 32:], base_gu[2, 32:] + exp_du, atol=1e-5))
 
+    def test_tp4_sharded_7module_lora_exact_equivalence(self):
+        from tinyvllm.layers.linear import MergedColumnParallelLinear
+        from tinyvllm.lora import install_full_7module_lora_pools
+
+        class MiniTPDecoder(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.model = nn.Module()
+                layer = nn.Module()
+                layer.self_attn = nn.Module()
+                layer.self_attn.qkv_proj = QKVParallelLinear(32, 8, 8, 4, bias=True)
+                layer.self_attn.o_proj = RowParallelLinear(64, 32, bias=False)
+                layer.mlp = nn.Module()
+                layer.mlp.gate_up_proj = MergedColumnParallelLinear(32, [64, 64], bias=False)
+                layer.mlp.down_proj = RowParallelLinear(64, 32, bias=False)
+                self.model.layers = nn.ModuleList([layer])
+
+        torch.manual_seed(2026)
+        full_ad = {
+            "model.layers.0.self_attn.q_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.self_attn.q_proj.adapter_b": torch.randn(64, 4) * 0.1,
+            "model.layers.0.self_attn.k_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.self_attn.k_proj.adapter_b": torch.randn(32, 4) * 0.1,
+            "model.layers.0.self_attn.v_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.self_attn.v_proj.adapter_b": torch.randn(32, 4) * 0.1,
+            "model.layers.0.self_attn.o_proj.adapter_a": torch.randn(4, 64) * 0.1,
+            "model.layers.0.self_attn.o_proj.adapter_b": torch.randn(32, 4) * 0.1,
+            "model.layers.0.mlp.gate_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.mlp.gate_proj.adapter_b": torch.randn(64, 4) * 0.1,
+            "model.layers.0.mlp.up_proj.adapter_a": torch.randn(4, 32) * 0.1,
+            "model.layers.0.mlp.up_proj.adapter_b": torch.randn(64, 4) * 0.1,
+            "model.layers.0.mlp.down_proj.adapter_a": torch.randn(4, 64) * 0.1,
+            "model.layers.0.mlp.down_proj.adapter_b": torch.randn(32, 4) * 0.1,
+        }
+
+        x_in = torch.randn(2, 32, dtype=torch.float32)
+        attn_in = torch.randn(2, 64, dtype=torch.float32)
+        down_in = torch.randn(2, 64, dtype=torch.float32)
+
+        q_parts, k_parts, v_parts = [], [], []
+        g_parts, u_parts = [], []
+        o_sum = torch.zeros(2, 32, dtype=torch.float32)
+        d_sum = torch.zeros(2, 32, dtype=torch.float32)
+
+        for rk in range(4):
+            with mock.patch("torch.distributed.get_world_size", return_value=4), mock.patch(
+                "torch.distributed.get_rank", return_value=rk
+            ):
+                shard_m = MiniTPDecoder().to(dtype=torch.float32)
+            for p in shard_m.parameters():
+                p.data.zero_()
+            install_qkv_lora_pools(shard_m, max_slots=2, rank=4, enable_k_lora=True)
+            install_mlp_down_lora_pools(shard_m, max_slots=2, rank=4)
+            install_full_7module_lora_pools(shard_m, max_slots=2, rank=4)
+            load_hf_lora_into_tinyvllm_slot(shard_m, 1, full_ad, alpha=8.0, rank=4)
+
+            lyr = shard_m.model.layers[0]
+            try:
+                set_context(True, lora_token_slot_ids=torch.tensor([1, 0], dtype=torch.int64))
+                qkv_sh = lyr.self_attn.qkv_proj(x_in)
+                gu_sh = lyr.mlp.gate_up_proj(x_in)
+                # RowParallelLinear with tp_size=4 would call all_reduce; test the pool directly on shard input
+                o_sh = lyr.self_attn.o_proj.mlp_lora_pool.apply(
+                    attn_in[:, rk * 16 : (rk + 1) * 16],
+                    torch.zeros(2, 32, dtype=torch.float32),
+                    torch.tensor([1, 0], dtype=torch.int64),
+                )
+                d_sh = lyr.mlp.down_proj.mlp_lora_pool.apply(
+                    down_in[:, rk * 16 : (rk + 1) * 16],
+                    torch.zeros(2, 32, dtype=torch.float32),
+                    torch.tensor([1, 0], dtype=torch.int64),
+                )
+            finally:
+                reset_context()
+
+            q_parts.append(qkv_sh[:, :16])
+            k_parts.append(qkv_sh[:, 16:24])
+            v_parts.append(qkv_sh[:, 24:32])
+            g_parts.append(gu_sh[:, :16])
+            u_parts.append(gu_sh[:, 16:32])
+            o_sum = o_sum + o_sh
+            d_sum = d_sum + d_sh
+
+        exp_q = 2.0 * (x_in[0] @ full_ad["model.layers.0.self_attn.q_proj.adapter_a"].t() @ full_ad["model.layers.0.self_attn.q_proj.adapter_b"].t())
+        exp_k = 2.0 * (x_in[0] @ full_ad["model.layers.0.self_attn.k_proj.adapter_a"].t() @ full_ad["model.layers.0.self_attn.k_proj.adapter_b"].t())
+        exp_v = 2.0 * (x_in[0] @ full_ad["model.layers.0.self_attn.v_proj.adapter_a"].t() @ full_ad["model.layers.0.self_attn.v_proj.adapter_b"].t())
+        exp_g = 2.0 * (x_in[0] @ full_ad["model.layers.0.mlp.gate_proj.adapter_a"].t() @ full_ad["model.layers.0.mlp.gate_proj.adapter_b"].t())
+        exp_u = 2.0 * (x_in[0] @ full_ad["model.layers.0.mlp.up_proj.adapter_a"].t() @ full_ad["model.layers.0.mlp.up_proj.adapter_b"].t())
+        exp_o = 2.0 * (attn_in[0] @ full_ad["model.layers.0.self_attn.o_proj.adapter_a"].t() @ full_ad["model.layers.0.self_attn.o_proj.adapter_b"].t())
+        exp_d = 2.0 * (down_in[0] @ full_ad["model.layers.0.mlp.down_proj.adapter_a"].t() @ full_ad["model.layers.0.mlp.down_proj.adapter_b"].t())
+
+        self.assertTrue(torch.allclose(torch.cat(q_parts, dim=1)[0], exp_q, atol=1e-5))
+        self.assertTrue(torch.allclose(torch.cat(k_parts, dim=1)[0], exp_k, atol=1e-5))
+        self.assertTrue(torch.allclose(torch.cat(v_parts, dim=1)[0], exp_v, atol=1e-5))
+        self.assertTrue(torch.allclose(torch.cat(g_parts, dim=1)[0], exp_g, atol=1e-5))
+        self.assertTrue(torch.allclose(torch.cat(u_parts, dim=1)[0], exp_u, atol=1e-5))
+        self.assertTrue(torch.allclose(o_sum[0], exp_o, atol=1e-5))
+        self.assertTrue(torch.allclose(d_sum[0], exp_d, atol=1e-5))
+        self.assertEqual(float(o_sum[1].abs().max()), 0.0)
+        self.assertEqual(float(d_sum[1].abs().max()), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

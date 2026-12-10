@@ -1126,6 +1126,8 @@ class Config:
         if self.kv_quant_bits == 8:
             assert self.kv_quant_symmetric, "C8 仅实现对称量化"
         self.hf_config = AutoConfig.from_pretrained(self.model)
+        if getattr(self.hf_config, "head_dim", None) is None and hasattr(self.hf_config, "hidden_size") and hasattr(self.hf_config, "num_attention_heads"):
+            self.hf_config.head_dim = self.hf_config.hidden_size // self.hf_config.num_attention_heads
         if self.am_compact_enable_layers is not None:
             assert all(x < self.hf_config.num_hidden_layers for x in self.am_compact_enable_layers), \
                 "am_compact_enable_layers 中存在超过模型层数的 layer index"

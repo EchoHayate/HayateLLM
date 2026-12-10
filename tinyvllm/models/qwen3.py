@@ -20,10 +20,11 @@ class QWen3Attention(nn.Module):
         num_kv_heads: int,
         max_position: int = 4096 * 32, 
         head_dim: int | None = None,
-        rms_norm_eps: float = 1e-6, 
+        rms_norm_eps: float = 1e-6,
         qkv_bias: bool = False,
-        rope_theta: float = 10000, 
-        rope_scaling: tuple | None = None
+        rope_theta: float = 10000,
+        rope_scaling: tuple | None = None,
+        use_qk_norm: bool = True,
     ):
         super().__init__()
         tp_size = dist.get_world_size()
@@ -72,8 +73,12 @@ class QWen3Attention(nn.Module):
             self.num_kv_heads
         )
 
-        self.q_norm = RMSNorm(self.head_dim, eps = rms_norm_eps)
-        self.k_norm = RMSNorm(self.head_dim, eps = rms_norm_eps)
+        if use_qk_norm:
+            self.q_norm = RMSNorm(self.head_dim, eps = rms_norm_eps)
+            self.k_norm = RMSNorm(self.head_dim, eps = rms_norm_eps)
+        else:
+            self.q_norm = None
+            self.k_norm = None
 
     def forward(self,
                 positions: torch.Tensor,                       # [batch_size * seq_len]
@@ -81,17 +86,13 @@ class QWen3Attention(nn.Module):
         ) -> torch.Tensor:
         qkv = self.qkv_proj(hidden_states)                     #[batch_size×seq_len, q_size + 2×kv_size]   [16384, (2 *8 + 16) * 128] = [16384, 4096]
         q, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim = -1)    # q = [16384, 16 * 128]
-        q_by_head = q.view(-1, self.num_heads, self.head_dim)           # q_by_head = [16384, 16, 128]
-        k_by_head = k.view(-1, self.num_kv_heads, self.head_dim)
-        q_by_head = self.q_norm(q_by_head)
-        k_by_head = self.k_norm(k_by_head)
-# 注意力权重 = softmax( (Q @ K^T) * 缩放因子 )
-# 注意力输出 = 注意力权重 @ V
-# V 的数值范围对最终结果的影响远小于 Q/K
-# 即使 V 的数值有波动，注意力权重本身已经是 “归一化的概率分布”（sum=1），加权求和后会自然 “平滑” V 的数值差异；
-# 退一步说，即使 V 有较大数值，后续通常还有线性层（如代码中的 o_proj）和后续的归一化层（如 Transformer 块的输出归一化），可以进一步调整输出分布，无需在 V 本身额外加归一化。
-        q = q_by_head.view(q.shape)         #q变回原来的 q = [16384, 16 * 128]
-        k = k_by_head.view(k.shape)
+        if self.q_norm is not None and self.k_norm is not None:
+            q_by_head = q.view(-1, self.num_heads, self.head_dim)           # q_by_head = [16384, 16, 128]
+            k_by_head = k.view(-1, self.num_kv_heads, self.head_dim)
+            q_by_head = self.q_norm(q_by_head)
+            k_by_head = self.k_norm(k_by_head)
+            q = q_by_head.view(q.shape)         #q变回原来的 q = [16384, 16 * 128]
+            k = k_by_head.view(k.shape)
 
         q, k = self.rotary_emb(positions, q, k)
 
@@ -140,17 +141,20 @@ class Qwen3DecoderLayer(nn.Module):
         config: Qwen3Config
     ):
         super().__init__()
+        is_qwen2 = getattr(config, 'model_type', 'qwen3') == 'qwen2'
+        qkv_bias_cfg = getattr(config, 'attention_bias', True if is_qwen2 else False)
         self.self_attn = QWen3Attention(
             hidden_size = config.hidden_size,
             num_heads = config.num_attention_heads,
             num_kv_heads = config.num_key_value_heads,
-            max_position = config.max_position_embeddings, 
-            rms_norm_eps=config.rms_norm_eps, 
-            qkv_bias=getattr(config, 'attention_bias', False),
+            max_position = config.max_position_embeddings,
+            rms_norm_eps=config.rms_norm_eps,
+            qkv_bias=qkv_bias_cfg,
             head_dim=getattr(config, 'head_dim', None),
             rope_theta=getattr(config, 'rope_theta', None) or
                        (getattr(config, 'rope_scaling', None) or {}).get('rope_theta', 10000),
-            rope_scaling=getattr(config, 'rope_scaling', None)
+            rope_scaling=getattr(config, 'rope_scaling', None),
+            use_qk_norm=(not is_qwen2),
         )
         self.mlp = Qwen3MLP(
             hidden_size=config.hidden_size, 

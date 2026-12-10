@@ -4328,6 +4328,48 @@ class ModelRunner:
     def command_timeline_snapshot(self):
         return self.command_timeline.snapshot()
 
+    def load_lora_slot_from_file(self, slot_id, pt_path, alpha, rank, rank_positions):
+        from tinyvllm.lora import load_hf_lora_into_tinyvllm_slot
+
+        payload = torch.load(pt_path, map_location="cpu", weights_only=True)
+        receipt = load_hf_lora_into_tinyvllm_slot(
+            self.model,
+            int(slot_id),
+            payload,
+            alpha=float(alpha),
+            rank=int(rank),
+            rank_positions=rank_positions,
+        )
+        if self.world_size > 1:
+            dist.barrier()
+        return receipt
+
+    def clear_lora_slot_on_runner(self, slot_id):
+        from tinyvllm.lora import clear_tinyvllm_lora_slot
+
+        clear_tinyvllm_lora_slot(self.model, int(slot_id))
+        if self.world_size > 1:
+            dist.barrier()
+
+    def recapture_cudagraph_for_lora(self):
+        import gc
+
+        prev_dtype = torch.get_default_dtype()
+        model_dtype = getattr(self.config.hf_config, "torch_dtype", prev_dtype) or prev_dtype
+        self.graphs = {}
+        self.graph_pool = None
+        self.graph_vars = {}
+        gc.collect()
+        torch.cuda.empty_cache()
+        torch.set_default_dtype(model_dtype)
+        try:
+            with torch.device("cuda"):
+                self.capture_cudagraph()
+        finally:
+            torch.set_default_dtype(prev_dtype)
+        if self.world_size > 1:
+            dist.barrier()
+
     def memory_snapshot(self):
         kv_bytes = int(
             self.kv_cache.numel() * self.kv_cache.element_size()
