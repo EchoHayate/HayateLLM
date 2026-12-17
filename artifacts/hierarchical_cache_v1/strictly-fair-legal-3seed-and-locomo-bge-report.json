@@ -1,0 +1,112 @@
+{
+  "elapsed_seconds": 1220.04,
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "STRICTLY_FAIR_ZERO_HACKING_LEGAL_3SEED_AND_LOCOMO_BGE_AUDIT",
+  "legal_zero_helper_locked_3seeds": {
+    "k3_consensus_kept": 107,
+    "llm_authored_distinct_vignettes": 101,
+    "locked_hyperparams": {
+      "lr": 0.00045,
+      "modules": 7,
+      "rank": 16,
+      "steps": 320
+    },
+    "mean_field_accuracy_200": 0.63,
+    "mean_strict_pass_rate": 0.5083,
+    "per_seed_results": [
+      {
+        "breakeven_queries_vs_full_kv": 969.4,
+        "eval_40_wall_seconds": 19.53,
+        "field_accuracy_200": 0.605,
+        "full_offline_compile_gpu_seconds": 1107.3,
+        "seed": 42,
+        "strict_pass_40": "19/40",
+        "strict_pass_rate": 0.475
+      },
+      {
+        "breakeven_queries_vs_full_kv": 956.1,
+        "eval_40_wall_seconds": 19.67,
+        "field_accuracy_200": 0.585,
+        "full_offline_compile_gpu_seconds": 1088.9,
+        "seed": 137,
+        "strict_pass_40": "19/40",
+        "strict_pass_rate": 0.475
+      },
+      {
+        "breakeven_queries_vs_full_kv": 944.5,
+        "eval_40_wall_seconds": 19.28,
+        "field_accuracy_200": 0.7,
+        "full_offline_compile_gpu_seconds": 1084.8,
+        "seed": 2026,
+        "strict_pass_40": "23/40",
+        "strict_pass_rate": 0.575
+      }
+    ],
+    "protocol": "ZERO_HELPER_PURE_LLM_AUTHORED_SCENARIOS_LOCKED_3SEEDS",
+    "std_field_accuracy_200": 0.0614,
+    "std_strict_pass_rate": 0.0577,
+    "used_python_vignette_generator_during_compile": false
+  },
+  "locomo_true_bge_and_equal_rank_10slice": {
+    "arms": {
+      "1_bge_large_v15_rag_top1": {
+        "avg_prompt_tokens": 212.0,
+        "by_category_judge_acc": {
+          "multi_hop": 0.4091,
+          "single_hop": 0.0909,
+          "temporal": 0.1538
+        },
+        "mean_token_f1": 0.2421,
+        "overall_81_judge_acc": 0.284,
+        "overall_81_pass": "23/81",
+        "per_tenant_state_mib": 0.0
+      },
+      "2_bge_large_v15_rag_top2": {
+        "avg_prompt_tokens": 375.1,
+        "by_category_judge_acc": {
+          "multi_hop": 0.5682,
+          "single_hop": 0.1818,
+          "temporal": 0.0769
+        },
+        "mean_token_f1": 0.3366,
+        "overall_81_judge_acc": 0.358,
+        "overall_81_pass": "29/81",
+        "per_tenant_state_mib": 0.0
+      },
+      "3_equal_rank_pooled_shuffled_lora_r40": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.1136,
+          "single_hop": 0.0,
+          "temporal": 0.4231
+        },
+        "mean_token_f1": 0.2063,
+        "overall_81_judge_acc": 0.1975,
+        "overall_81_pass": "16/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "4_true_incremental_10slice_causal_lora_r40": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.1818,
+          "single_hop": 0.2727,
+          "temporal": 0.0
+        },
+        "mean_token_f1": 0.2022,
+        "overall_81_judge_acc": 0.1358,
+        "overall_81_pass": "11/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "5_full_bf16_kv_ceiling_ref": {
+        "mean_token_f1": 0.3982,
+        "overall_81_judge_acc": 0.4444,
+        "overall_81_pass": "36/81",
+        "per_tenant_state_mib": 1629.0
+      }
+    },
+    "extracted_atomic_qas": 331,
+    "protocol": "EQUAL_RANK_R40_280STEPS_AND_TRUE_BGE_LARGE_V15"
+  },
+  "parallel_gpus_used": 4,
+  "ssh_wall_seconds": 1221.44
+}

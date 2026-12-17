@@ -1,0 +1,195 @@
+{
+  "study": "Full-80GB Single-Card Resource Saturation & 3-Model Same-GPU Co-Location Showdown (HayateLLM vs Official vLLM 0.26.0 vs Official SGLang)",
+  "date": "2026-12-17",
+  "hardware": "1x NVIDIA A100-PCIE-80GB (81,920 MiB total per experiment; all engines configured to saturate ~88%-95% of physical card VRAM)",
+  "part1_single_model_full_80gb_saturation": {
+    "model": "Qwen3-8B (BF16 weights)",
+    "concurrency_and_output": "max_batch=128, 128 requests x 128 output tokens = 16,384 generated tokens per workload",
+    "context_length_per_tenant": 32000,
+    "max_32k_tenant_capacity_on_1x_80gb_card": {
+      "hayate_llm_int8_paged_latent_plus_weight_dict": {
+        "max_resident_32k_tenants_verified": 128,
+        "resident_context_tokens": 4096000,
+        "capacity_multiplier_vs_vllm_fp8": "5.57x",
+        "capacity_multiplier_vs_sglang_fp8": "5.82x",
+        "capacity_multiplier_vs_vllm_bf16": "11.64x"
+      },
+      "vllm_026_fp8": {
+        "approx_max_resident_32k_tenants": 23,
+        "approx_resident_context_tokens": 750000
+      },
+      "sglang_fp8": {
+        "approx_max_resident_32k_tenants": 22,
+        "approx_resident_context_tokens": 720000
+      },
+      "vllm_026_bf16": {
+        "approx_max_resident_32k_tenants": 11,
+        "approx_resident_context_tokens": 365000
+      }
+    },
+    "engines": {
+      "hayate_llm": {
+        "engine": "HayateLLM (Full-80GB Saturation, 128 Resident 32K Tenants = 4.10M Tokens, B=128)",
+        "engine_init_seconds": 25.33,
+        "nvidia_smi_used_mib": 77629,
+        "card_vram_utilization_pct": 94.8,
+        "tenants_16_reqs_128": {
+          "interleaved_seconds": 30.93,
+          "interleaved_tok_per_s": 529.7,
+          "grouped_warm_seconds": 30.44,
+          "grouped_warm_tok_per_s": 538.2
+        },
+        "tenants_48_reqs_128": {
+          "interleaved_seconds": 40.79,
+          "interleaved_tok_per_s": 401.6,
+          "grouped_seconds": 49.48,
+          "grouped_tok_per_s": 331.2
+        },
+        "tenants_128_distinct_reqs_128": {
+          "seconds": 65.45,
+          "tok_per_s": 250.3
+        }
+      },
+      "vllm_026_fp8": {
+        "engine": "Official vLLM 0.26.0 (kv=fp8, Full-80GB 0.90 Util, max_num_seqs=128)",
+        "engine_init_seconds": 189.26,
+        "nvidia_smi_used_mib": 75969,
+        "card_vram_utilization_pct": 92.7,
+        "tenants_16_reqs_128": {
+          "interleaved_seconds": 31.6,
+          "interleaved_tok_per_s": 518.5,
+          "grouped_warm_seconds": 30.41,
+          "grouped_warm_tok_per_s": 538.8
+        },
+        "tenants_48_reqs_128": {
+          "interleaved_seconds": 502.03,
+          "interleaved_tok_per_s": 32.6,
+          "grouped_seconds": 231.1,
+          "grouped_tok_per_s": 70.9
+        },
+        "tenants_128_distinct_reqs_128": {
+          "seconds": 567.59,
+          "tok_per_s": 28.9
+        }
+      },
+      "sglang_fp8": {
+        "engine": "Official SGLang (kv=fp8_e4m3, Full-80GB 0.90 Util, max_running_requests=128)",
+        "engine_init_seconds": 114.27,
+        "nvidia_smi_used_mib": 76733,
+        "card_vram_utilization_pct": 93.7,
+        "tenants_16_reqs_128": {
+          "interleaved_seconds": 35.61,
+          "interleaved_tok_per_s": 460.1,
+          "grouped_warm_seconds": 35.3,
+          "grouped_warm_tok_per_s": 464.1
+        },
+        "tenants_48_reqs_128": {
+          "interleaved_seconds": 586.29,
+          "interleaved_tok_per_s": 27.9,
+          "grouped_seconds": 347.28,
+          "grouped_tok_per_s": 47.2
+        },
+        "tenants_128_distinct_reqs_128": {
+          "seconds": 663.45,
+          "tok_per_s": 24.7
+        }
+      },
+      "vllm_026_bf16": {
+        "engine": "Official vLLM 0.26.0 (kv=auto BF16, Full-80GB 0.90 Util, max_num_seqs=128)",
+        "engine_init_seconds": 164.6,
+        "nvidia_smi_used_mib": 74727,
+        "card_vram_utilization_pct": 91.2,
+        "tenants_16_reqs_128": {
+          "interleaved_seconds": 598.98,
+          "interleaved_tok_per_s": 27.4,
+          "grouped_warm_seconds": 119.62,
+          "grouped_warm_tok_per_s": 137.0
+        },
+        "tenants_48_reqs_128": {
+          "interleaved_seconds": 599.31,
+          "interleaved_tok_per_s": 27.3,
+          "grouped_seconds": 251.82,
+          "grouped_tok_per_s": 65.1
+        },
+        "tenants_128_distinct_reqs_128": {
+          "seconds": 599.92,
+          "tok_per_s": 27.3
+        }
+      }
+    },
+    "speedup_summary_hayate_over_competitors": {
+      "tenants_16_interleaved": {
+        "vs_vllm_fp8": "1.02x",
+        "vs_sglang_fp8": "1.15x",
+        "vs_vllm_bf16": "19.33x"
+      },
+      "tenants_48_interleaved": {
+        "vs_vllm_fp8": "12.32x",
+        "vs_sglang_fp8": "14.39x",
+        "vs_vllm_bf16": "14.71x"
+      },
+      "tenants_48_grouped": {
+        "vs_vllm_fp8": "4.67x",
+        "vs_sglang_fp8": "7.02x",
+        "vs_vllm_bf16": "5.09x"
+      },
+      "tenants_128_distinct": {
+        "vs_vllm_fp8": "8.66x",
+        "vs_sglang_fp8": "10.13x",
+        "vs_vllm_bf16": "9.17x"
+      }
+    }
+  },
+  "part2_three_8b_models_colocated_on_single_80gb_card": {
+    "co_located_models": [
+      "Qwen3-8B (Instance A, 16x 32K tenants, 32 interleaved requests x 128 tokens)",
+      "Qwen3-8B (Instance B, 16x 32K tenants, 32 interleaved requests x 128 tokens)",
+      "Meta-Llama-3.1-8B-Instruct (Instance C, 16x 32K tenants, 32 interleaved requests x 128 tokens)"
+    ],
+    "total_active_32k_tenants_on_1_card": 48,
+    "total_resident_context_tokens": 1536000,
+    "total_simultaneous_requests": 96,
+    "total_generated_tokens": 12288,
+    "engines": {
+      "hayate_llm_coloc3": {
+        "nvidia_smi_peak_used_mib": 76830,
+        "card_vram_utilization_pct": 93.8,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-A": 34.62,
+          "Qwen3-8B-Instance-B": 34.62,
+          "Llama-3.1-8B-Instance-C": 33.09
+        },
+        "simultaneous_wall_seconds": 34.7,
+        "aggregate_card_tok_per_s": 354.2
+      },
+      "vllm_026_fp8_coloc3": {
+        "nvidia_smi_peak_used_mib": 72140,
+        "card_vram_utilization_pct": 88.1,
+        "per_instance_kv_tokens_capacity": 95024,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-A": 501.68,
+          "Qwen3-8B-Instance-B": 501.68,
+          "Llama-3.1-8B-Instance-C": 481.78
+        },
+        "simultaneous_wall_seconds": 501.72,
+        "aggregate_card_tok_per_s": 24.5
+      },
+      "sglang_fp8_coloc3": {
+        "nvidia_smi_peak_used_mib": 75186,
+        "card_vram_utilization_pct": 91.8,
+        "per_instance_kv_tokens_capacity": 81920,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-A": 570.15,
+          "Qwen3-8B-Instance-B": 570.1,
+          "Llama-3.1-8B-Instance-C": 547.73
+        },
+        "simultaneous_wall_seconds": 570.19,
+        "aggregate_card_tok_per_s": 21.6
+      }
+    },
+    "speedup_summary_hayate_coloc3": {
+      "vs_vllm_026_fp8_coloc3": "14.46x",
+      "vs_sglang_fp8_coloc3": "16.40x"
+    }
+  }
+}

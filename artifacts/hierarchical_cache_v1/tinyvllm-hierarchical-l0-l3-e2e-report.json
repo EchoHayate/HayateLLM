@@ -1,0 +1,95 @@
+{
+  "cudagraph_tree_composition_geo": {
+    "child_slot": 1,
+    "orig_tokens": 1183,
+    "parent_slot": 2,
+    "scheduled_tokens": 210,
+    "unit_test_passed": true
+  },
+  "cudagraph_tree_composition_quota": {
+    "child_slot": 1,
+    "orig_tokens": 1198,
+    "parent_slot": 2,
+    "scheduled_tokens": 222,
+    "unit_test_passed": false
+  },
+  "elapsed_seconds": 122.71,
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "hierarchy_manager_stats": {
+    "l0_active_keys": {
+      "1": "root_sdk",
+      "2": "child_geo"
+    },
+    "l0_direct_hits": 1,
+    "l0_to_l2_evictions": 14,
+    "l1_kv_passthru_hits": 2,
+    "l1_to_l0_promotions": 7,
+    "l2_to_l0_swaps": 9,
+    "l2_to_l3_demotions": 17,
+    "l3_to_l2_reloads": 15,
+    "last_h2d_swap_ms": 4.7697,
+    "median_h2d_swap_ms": 4.6288,
+    "swap_count": 16,
+    "tiers": {
+      "child_geo": "L0_GPU",
+      "child_quota": "L3_DISK",
+      "episodic_inc7741": "L3_DISK",
+      "root_sdk": "L0_GPU"
+    }
+  },
+  "kind": "TINYVLLM_HIERARCHICAL_L0_L3_AND_TREE_E2E_REPORT",
+  "l0_physical_gpu_slots": 2,
+  "l1_to_l0_promotion_trace": [
+    {
+      "correct": true,
+      "lora_slot": 0,
+      "orig_tokens": 1505,
+      "parent_slot": 0,
+      "question_id": "EP_Q01",
+      "scheduled_tokens": 1505,
+      "step": "ep_req_1"
+    },
+    {
+      "correct": true,
+      "lora_slot": 0,
+      "orig_tokens": 1505,
+      "parent_slot": 0,
+      "question_id": "EP_Q02",
+      "scheduled_tokens": 1505,
+      "step": "ep_req_2"
+    },
+    {
+      "correct": true,
+      "lora_slot": 1,
+      "orig_tokens": 1503,
+      "parent_slot": 0,
+      "question_id": "EP_Q09",
+      "scheduled_tokens": 80,
+      "step": "ep_req_3"
+    },
+    {
+      "correct": true,
+      "lora_slot": 1,
+      "orig_tokens": 1503,
+      "parent_slot": 0,
+      "question_id": "EP_Q10",
+      "scheduled_tokens": 80,
+      "step": "ep_req_4"
+    }
+  ],
+  "l2_pinned_dram_max_entries": 2,
+  "pcie_offload_comparison": {
+    "parametric_r16_qkv_mlp_lora_l2_to_l0_ms": 4.629,
+    "pcie_restore_speedup_vs_raw_kv_offload": 4.4,
+    "raw_3500tok_kv_cache_l2_to_gpu": {
+      "median_pcie_h2d_ms": 20.344,
+      "prefix_tokens": 3500,
+      "raw_kv_mib": 492.19
+    }
+  },
+  "registered_entries": 4
+}

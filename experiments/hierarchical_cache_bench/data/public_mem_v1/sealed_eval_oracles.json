@@ -1,0 +1,714 @@
+{
+  "locomo_conv30_81_oracles": [
+    {
+      "answer": "19 January, 2023",
+      "category": 2,
+      "id": "LOC30_Q001",
+      "question": "When Jon has lost his job as a banker?"
+    },
+    {
+      "answer": "January, 2023",
+      "category": 2,
+      "id": "LOC30_Q002",
+      "question": "When Gina has lost her job at Door Dash?"
+    },
+    {
+      "answer": "by dancing",
+      "category": 4,
+      "id": "LOC30_Q003",
+      "question": "How do Jon and Gina both like to destress?"
+    },
+    {
+      "answer": "They lost their jobs and decided to start their own businesses.",
+      "category": 1,
+      "id": "LOC30_Q004",
+      "question": "What do Jon and Gina both have in common?"
+    },
+    {
+      "answer": "He lost his job and decided to start his own business to share his passion.",
+      "category": 4,
+      "id": "LOC30_Q005",
+      "question": "Why did Jon decide to start his dance studio?"
+    },
+    {
+      "answer": "By the water, with natural light and Marley flooring",
+      "category": 1,
+      "id": "LOC30_Q006",
+      "question": "What Jon thinks the ideal dance studio should look like?"
+    },
+    {
+      "answer": "February, 2023",
+      "category": 2,
+      "id": "LOC30_Q007",
+      "question": "When is Jon's group performing at a festival?"
+    },
+    {
+      "answer": "29 January, 2023",
+      "category": 2,
+      "id": "LOC30_Q008",
+      "question": "When did Gina launch an ad campaign for her store?"
+    },
+    {
+      "answer": "28 January 2023",
+      "category": 2,
+      "id": "LOC30_Q009",
+      "question": "When was Jon in Paris?"
+    },
+    {
+      "answer": "Rome",
+      "category": 1,
+      "id": "LOC30_Q010",
+      "question": "Which city have both Jean and John visited?"
+    },
+    {
+      "answer": "February, 2023",
+      "category": 2,
+      "id": "LOC30_Q011",
+      "question": "When did Gina team up with a local artist for some cool designs?"
+    },
+    {
+      "answer": "A few years ago",
+      "category": 2,
+      "id": "LOC30_Q012",
+      "question": "When did Gina get her tattoo?"
+    },
+    {
+      "answer": "March, 2023",
+      "category": 2,
+      "id": "LOC30_Q013",
+      "question": "When did Jon start to go to the gym?"
+    },
+    {
+      "answer": "16 March, 2023",
+      "category": 2,
+      "id": "LOC30_Q014",
+      "question": "When did Gina open her online clothing store?"
+    },
+    {
+      "answer": "April, 2023",
+      "category": 2,
+      "id": "LOC30_Q015",
+      "question": "When did Jon start expanding his studio's social media presence?"
+    },
+    {
+      "answer": "May, 2023",
+      "category": 2,
+      "id": "LOC30_Q016",
+      "question": "When did Jon host a dance competition?"
+    },
+    {
+      "answer": "24 April, 2023",
+      "category": 2,
+      "id": "LOC30_Q017",
+      "question": "When did Jon go to a fair to get more exposure for his dance studio?"
+    },
+    {
+      "answer": "She always loved fashion trends and finding unique pieces and she lost her job so decided it was time to start her own business.",
+      "category": 1,
+      "id": "LOC30_Q018",
+      "question": "Why did Gina decide to start her own clothing store?"
+    },
+    {
+      "answer": "Yes",
+      "category": 1,
+      "id": "LOC30_Q019",
+      "question": "Do Jon and Gina start businesses out of what they love?"
+    },
+    {
+      "answer": "10 May, 2023",
+      "category": 2,
+      "id": "LOC30_Q020",
+      "question": "When did Gina interview for a design internship?"
+    },
+    {
+      "answer": "27 May, 2023",
+      "category": 2,
+      "id": "LOC30_Q021",
+      "question": "When did Gina get accepted for the design internship?"
+    },
+    {
+      "answer": "May, 2023",
+      "category": 2,
+      "id": "LOC30_Q022",
+      "question": "When did Jon start reading \"The Lean Startup\"?"
+    },
+    {
+      "answer": "June, 2023",
+      "category": 2,
+      "id": "LOC30_Q023",
+      "question": "When did Gina develop a video presentation to teach how to style her fashion pieces? "
+    },
+    {
+      "answer": "worked with an artist to make unique fashion pieces, made limited-edition sweatshirts, got some new offers and promotions for online store, developed a video presentation showing how to style her pieces",
+      "category": 1,
+      "id": "LOC30_Q024",
+      "question": "How did Gina promote her clothes store?"
+    },
+    {
+      "answer": "fair, networking events, dance competition",
+      "category": 1,
+      "id": "LOC30_Q025",
+      "question": "Which events has Jon participated in to promote his business venture?"
+    },
+    {
+      "answer": "one-on-one metoring and training to dancers,  workshops and classes to local schools and centers",
+      "category": 1,
+      "id": "LOC30_Q026",
+      "question": "What does Jon's dance studio offer?"
+    },
+    {
+      "answer": "15 June, 2023",
+      "category": 2,
+      "id": "LOC30_Q027",
+      "question": "When did Jon receive mentorship to promote his venture?"
+    },
+    {
+      "answer": "Yes",
+      "category": 1,
+      "id": "LOC30_Q028",
+      "question": "Did Jon and Gina both participate in dance competitions?"
+    },
+    {
+      "answer": "June 2023",
+      "category": 2,
+      "id": "LOC30_Q029",
+      "question": "When was Jon in Rome?"
+    },
+    {
+      "answer": "Paris, Rome",
+      "category": 1,
+      "id": "LOC30_Q030",
+      "question": "Which cities has Jon visited?"
+    },
+    {
+      "answer": "20 June, 2023",
+      "category": 2,
+      "id": "LOC30_Q031",
+      "question": "When Jon is planning to open his dance studio?"
+    },
+    {
+      "answer": "six months",
+      "category": 1,
+      "id": "LOC30_Q032",
+      "question": "How long did it take for Jon to open his studio?"
+    },
+    {
+      "answer": "June 2023",
+      "category": 2,
+      "id": "LOC30_Q033",
+      "question": "When did Gina design a limited collection of hoodies?"
+    },
+    {
+      "answer": "20 June, 2023",
+      "category": 2,
+      "id": "LOC30_Q034",
+      "question": "When did Jon visit networking events for his store?"
+    },
+    {
+      "answer": "July 2023",
+      "category": 2,
+      "id": "LOC30_Q035",
+      "question": "When did Gina start being recognized by fashion editors?"
+    },
+    {
+      "answer": "July, 2023",
+      "category": 2,
+      "id": "LOC30_Q036",
+      "question": "When did Jon start learning marketing and analytics tools?"
+    },
+    {
+      "answer": "21 July 2023",
+      "category": 2,
+      "id": "LOC30_Q037",
+      "question": "When did Jon and Gina decide to collaborate to create dance content?"
+    },
+    {
+      "answer": " 23 July, 2023",
+      "category": 2,
+      "id": "LOC30_Q038",
+      "question": "When did Gina mention Shia Labeouf?"
+    },
+    {
+      "answer": "21 July 2023",
+      "category": 2,
+      "id": "LOC30_Q039",
+      "question": "When did Gina go to a dance class with a group of friends?"
+    },
+    {
+      "answer": "Contemporary",
+      "category": 4,
+      "id": "LOC30_Q040",
+      "question": "What is Gina's favorite style of dance?"
+    },
+    {
+      "answer": "Contemporary",
+      "category": 4,
+      "id": "LOC30_Q041",
+      "question": "What is Jon's favorite style of dance?"
+    },
+    {
+      "answer": "Winning first place at a regionals dance competition",
+      "category": 4,
+      "id": "LOC30_Q042",
+      "question": "What was Gina's favorite dancing memory?"
+    },
+    {
+      "answer": "\"Finding Freedom\"",
+      "category": 4,
+      "id": "LOC30_Q043",
+      "question": "What kind of dance piece did Gina's team perform to win first place?"
+    },
+    {
+      "answer": "They are performing at the festival",
+      "category": 4,
+      "id": "LOC30_Q044",
+      "question": "What do the dancers in the photo represent?"
+    },
+    {
+      "answer": "They look graceful",
+      "category": 4,
+      "id": "LOC30_Q045",
+      "question": "What does Gina say about the dancers in the photo?"
+    },
+    {
+      "answer": "Glad",
+      "category": 4,
+      "id": "LOC30_Q046",
+      "question": "What is Jon's attitude towards being part of the dance festival?"
+    },
+    {
+      "answer": "Marley flooring",
+      "category": 4,
+      "id": "LOC30_Q047",
+      "question": "What kind of flooring is Jon looking for in his dance studio?"
+    },
+    {
+      "answer": "The perfect spot for her store",
+      "category": 4,
+      "id": "LOC30_Q048",
+      "question": "What did Gina find for her clothing store on 1 February, 2023?"
+    },
+    {
+      "answer": "the space, furniture, and decor",
+      "category": 4,
+      "id": "LOC30_Q049",
+      "question": "What did Gina design for her store?"
+    },
+    {
+      "answer": "cozy and comfortable",
+      "category": 4,
+      "id": "LOC30_Q050",
+      "question": "What did Gina want her customers to feel in her store?"
+    },
+    {
+      "answer": "hard work's paying off",
+      "category": 4,
+      "id": "LOC30_Q051",
+      "question": "What did Jon say about Gina's progress with her store?"
+    },
+    {
+      "answer": "personal style and customer comfort",
+      "category": 4,
+      "id": "LOC30_Q052",
+      "question": "What made Gina choose the furniture and decor for her store?"
+    },
+    {
+      "answer": "It's the key to making them feel welcome and coming back",
+      "category": 4,
+      "id": "LOC30_Q053",
+      "question": "What did Jon say about creating a special experience for customers?"
+    },
+    {
+      "answer": "making them want to come back",
+      "category": 4,
+      "id": "LOC30_Q054",
+      "question": "What did Gina say about creating an experience for her customers?"
+    },
+    {
+      "answer": "The store is doing great.",
+      "category": 4,
+      "id": "LOC30_Q055",
+      "question": "How is Gina's store doing?"
+    },
+    {
+      "answer": "Freedom and expressing herself through dance",
+      "category": 4,
+      "id": "LOC30_Q056",
+      "question": "What does Gina's tattoo symbolize?"
+    },
+    {
+      "answer": "dancing together and supporting each other",
+      "category": 4,
+      "id": "LOC30_Q057",
+      "question": "What did Jon and Gina compare their entrepreneurial journeys to?"
+    },
+    {
+      "answer": "build relationships with customers, create a strong brand image, stay positive",
+      "category": 4,
+      "id": "LOC30_Q058",
+      "question": "What advice does Gina give to Jon about running a successful business?"
+    },
+    {
+      "answer": "for his business",
+      "category": 4,
+      "id": "LOC30_Q059",
+      "question": "Why did Jon shut down his bank account?"
+    },
+    {
+      "answer": "she is passionate about dance and fashion",
+      "category": 4,
+      "id": "LOC30_Q060",
+      "question": "Why did Gina combine her clothing business with dance?"
+    },
+    {
+      "answer": "happy",
+      "category": 4,
+      "id": "LOC30_Q061",
+      "question": "What does Jon's dance make him?"
+    },
+    {
+      "answer": "a trophy",
+      "category": 4,
+      "id": "LOC30_Q062",
+      "question": "What did Gina receive from a dance contest?"
+    },
+    {
+      "answer": "By reminding herself of her successes and progress, having a support system, and focusing on why she started",
+      "category": 4,
+      "id": "LOC30_Q063",
+      "question": "How does Gina stay confident in her business?"
+    },
+    {
+      "answer": "fashion internship",
+      "category": 4,
+      "id": "LOC30_Q064",
+      "question": "What kind of professional experience did Gina get accepted for on May 23, 2023?"
+    },
+    {
+      "answer": "fashion department of an international company",
+      "category": 4,
+      "id": "LOC30_Q065",
+      "question": "Where is Gina's fashion internship?"
+    },
+    {
+      "answer": "The Lean Startup",
+      "category": 4,
+      "id": "LOC30_Q066",
+      "question": "What book is Jon currently reading?"
+    },
+    {
+      "answer": "One-on-one mentoring and training",
+      "category": 4,
+      "id": "LOC30_Q067",
+      "question": "What is Jon offering to the dancers at his dance studio?"
+    },
+    {
+      "answer": "To set goals, track achievements, and find areas for improvement",
+      "category": 4,
+      "id": "LOC30_Q068",
+      "question": "How does Jon use the clipboard with a notepad attached to it?"
+    },
+    {
+      "answer": "quit",
+      "category": 4,
+      "id": "LOC30_Q069",
+      "question": "What does Jon tell Gina he won't do?"
+    },
+    {
+      "answer": "To clear his mind",
+      "category": 4,
+      "id": "LOC30_Q070",
+      "question": "What did Jon take a trip to Rome for?"
+    },
+    {
+      "answer": "a dance studio",
+      "category": 4,
+      "id": "LOC30_Q071",
+      "question": "What is Jon working on opening?"
+    },
+    {
+      "answer": "amazing",
+      "category": 4,
+      "id": "LOC30_Q072",
+      "question": "How does Gina describe the studio that Jon has opened?"
+    },
+    {
+      "answer": "excited",
+      "category": 4,
+      "id": "LOC30_Q073",
+      "question": "How does Jon feel about the opening night of his dance studio?"
+    },
+    {
+      "answer": "magical",
+      "category": 4,
+      "id": "LOC30_Q074",
+      "question": "How does Gina describe the feeling that dance brings?"
+    },
+    {
+      "answer": "savor all the good vibes",
+      "category": 4,
+      "id": "LOC30_Q075",
+      "question": "What does Jon plan to do at the grand opening of his dance studio?"
+    },
+    {
+      "answer": "Let's live it up and make some great memories",
+      "category": 4,
+      "id": "LOC30_Q076",
+      "question": "What does Gina say to Jon about the grand opening?"
+    },
+    {
+      "answer": "excitement",
+      "category": 4,
+      "id": "LOC30_Q077",
+      "question": "What is the general sentiment about the upcoming grand opening?"
+    },
+    {
+      "answer": "Hoodies",
+      "category": 4,
+      "id": "LOC30_Q078",
+      "question": "What did Gina make a limited edition line of?"
+    },
+    {
+      "answer": "His positivity and determination",
+      "category": 4,
+      "id": "LOC30_Q079",
+      "question": "According to Gina, what makes Jon a perfect mentor and guide?"
+    },
+    {
+      "answer": "Sprucing up his business plan, tweaking his pitch to investors, and working on an online platform.",
+      "category": 4,
+      "id": "LOC30_Q080",
+      "question": "What plans does Jon have after receiving advice at the networking event?"
+    },
+    {
+      "answer": "Helping with making content and managing his social media accounts.",
+      "category": 4,
+      "id": "LOC30_Q081",
+      "question": "What offer does Gina make to Jon regarding social media?"
+    }
+  ],
+  "longmemeval_ku20_oracles": [
+    {
+      "id": "6aeb4375",
+      "latest_answer": "four",
+      "question": "How many Korean restaurants have I tried in my city?",
+      "question_date": "2023/10/08 (Sun) 21:51",
+      "session1_date": "2023/08/11 (Fri) 09:00",
+      "session1_evidence_turns": [
+        "By the way, speaking of noodles, have you tried any good Korean restaurants in your city lately? I've tried three different ones recently, and each has its own unique flavor and style."
+      ],
+      "session2_date": "2023/09/30 (Sat) 18:01"
+    },
+    {
+      "id": "830ce83f",
+      "latest_answer": "the suburbs",
+      "question": "Where did Rachel move to after her recent relocation?",
+      "question_date": "2023/06/24 (Sat) 08:50",
+      "session1_date": "2023/05/21 (Sun) 09:14",
+      "session1_evidence_turns": [
+        "I'm also thinking about visiting my friend Rachel who recently moved to a new apartment in the city. Do you know what the weather is like in the city this time of year?",
+        "She moved to Chicago."
+      ],
+      "session2_date": "2023/05/26 (Fri) 03:55"
+    },
+    {
+      "id": "852ce960",
+      "latest_answer": "$400,000",
+      "question": "What was the amount I was pre-approved for when I got my mortgage from Wells Fargo?",
+      "question_date": "2023/12/09 (Sat) 11:53",
+      "session1_date": "2023/08/11 (Fri) 05:59",
+      "session1_evidence_turns": [
+        "I'm actually buying a $325,000 house, and I got pre-approved for $350,000 from Wells Fargo. What would be the estimated closing costs for my situation?"
+      ],
+      "session2_date": "2023/11/30 (Thu) 12:13"
+    },
+    {
+      "id": "d7c942c3",
+      "latest_answer": "Yes.",
+      "question": "Is my mom using the same grocery list method as me?",
+      "question_date": "2023/05/08 (Mon) 03:18",
+      "session1_date": "2023/03/11 (Sat) 09:37",
+      "session1_evidence_turns": [
+        "That sounds like a great recipe! I'm definitely going to give it a try. By the way, I'm glad I'm not the only one who's a fan of that new grocery list app. I've been trying to get my mom to use it too, but she's still stuck on her old paper list. Anyway, back to the recipe - do you have any suggestions for a simple sauce to go with the cauliflower gnocchi?"
+      ],
+      "session2_date": "2023/04/30 (Sun) 16:28"
+    },
+    {
+      "id": "ce6d2d27",
+      "latest_answer": "Friday",
+      "question": "What day of the week do I take a cocktail-making class?",
+      "question_date": "2023/07/12 (Wed) 04:11",
+      "session1_date": "2023/06/16 (Fri) 18:41",
+      "session1_evidence_turns": [
+        "I think I'll go with the grilled jerk chicken with mango salsa. I've been experimenting with jerk seasoning lately and I love the flavor it adds to chicken. Do you think I could serve it with some grilled asparagus and quinoa on the side? And by the way, I have a cocktail-making class on Thursday, so I'm excited to try out some new recipes."
+      ],
+      "session2_date": "2023/06/30 (Fri) 12:19"
+    },
+    {
+      "id": "031748ae",
+      "latest_answer": "When you just started your new role as Senior Software Engineer, you led 4 engineers. Now, you lead 5 engineers",
+      "question": "How many engineers do I lead when I just started my new role as Senior Software Engineer? How many engineers do I lead now?",
+      "question_date": "2023/10/31 (Tue) 06:56",
+      "session1_date": "2023/05/11 (Thu) 03:19",
+      "session1_evidence_turns": [
+        "I apologize for the confusion! I lead a team of 4 engineers in my new role as Senior Software Engineer. So, we'll have 4 engineers, plus my manager Rachel, making it a total of 5 people from our team attending the outing."
+      ],
+      "session2_date": "2023/10/24 (Tue) 08:45"
+    },
+    {
+      "id": "0f05491a",
+      "latest_answer": "120",
+      "question": "How many stars do I need to reach the gold level on my Starbucks Rewards app?",
+      "question_date": "2023/08/01 (Tue) 14:49",
+      "session1_date": "2023/07/11 (Tue) 18:10",
+      "session1_evidence_turns": [
+        "Wait, I apologize for the mistake earlier! To correct myself, I actually need **125 stars** to reach the Gold level on the Starbucks Rewards app, not 400."
+      ],
+      "session2_date": "2023/07/30 (Sun) 03:56"
+    },
+    {
+      "id": "b6019101",
+      "latest_answer": "5",
+      "question": "How many MCU films did I watch in the last 3 months?",
+      "question_date": "2023/06/06 (Tue) 10:43",
+      "session1_date": "2023/05/20 (Sat) 09:06",
+      "session1_evidence_turns": [
+        "I've actually watched 4 MCU films in the last 3 months, and I think Spider-Man: Homecoming would be a great choice for our family movie night. Can you give me some suggestions for snacks and activities that would complement the movie?"
+      ],
+      "session2_date": "2023/05/25 (Thu) 17:09"
+    },
+    {
+      "id": "6071bd76",
+      "latest_answer": "You switched to less water (5 ounces) per tablespoon of coffee.",
+      "question": "For the coffee-to-water ratio in my French press, did I switch to more water per tablespoon of coffee, or less?",
+      "question_date": "2023/07/23 (Sun) 03:18",
+      "session1_date": "2023/02/11 (Sat) 17:37",
+      "session1_evidence_turns": [
+        "I'm thinking of trying out a new coffee recipe, but I'm not sure what type of coffee beans would pair well with citrus notes. Can you recommend some options? By the way, I've been experimenting with my French press and I've found that 1 tablespoon of coffee for every 6 ounces of water is the perfect ratio for me."
+      ],
+      "session2_date": "2023/06/30 (Fri) 11:33"
+    },
+    {
+      "id": "618f13b2",
+      "latest_answer": "six",
+      "question": "How many times have I worn my new black Converse Chuck Taylor All Star sneakers?",
+      "question_date": "2023/05/28 (Sun) 22:52",
+      "session1_date": "2023/05/24 (Wed) 12:16",
+      "session1_evidence_turns": [
+        "I'm glad I could help with the cleaning tips. I think I'll also sort my shoes by type and color, it'll make it easier to find what I need. And, I'm happy to report that I've worn my new black Converse Chuck Taylor All Star sneakers four times already, including to my friend's birthday party last Saturday. They're so comfortable and I love how they go with my jeans and dresses."
+      ],
+      "session2_date": "2023/05/24 (Wed) 21:51"
+    },
+    {
+      "id": "c4ea545c",
+      "latest_answer": "Yes",
+      "question": "Do I go to the gym more frequently than I did previously?",
+      "question_date": "2023/08/18 (Fri) 04:17",
+      "session1_date": "2023/06/01 (Thu) 00:10",
+      "session1_evidence_turns": [
+        "I think that's a good start. But I don't actually work out on Mondays, Wednesdays, and Fridays. I go to the gym on Tuesdays, Thursdays, and Saturdays."
+      ],
+      "session2_date": "2023/08/15 (Tue) 10:57"
+    },
+    {
+      "id": "2133c1b5",
+      "latest_answer": "3 months",
+      "question": "How long have I been living in my current apartment in Harajuku?",
+      "question_date": "2023/10/15 (Sun) 12:38",
+      "session1_date": "2023/04/11 (Tue) 04:23",
+      "session1_evidence_turns": [
+        "I'm still getting used to living in Tokyo, but I've been enjoying the independence of my new studio apartment in Harajuku - it's been a month now, and the commute to work is really convenient. Anyway, back to the trip - do you think it's better to book accommodations in Hakuba Valley or Matsumoto?"
+      ],
+      "session2_date": "2023/10/15 (Sun) 17:11"
+    },
+    {
+      "id": "8fb83627",
+      "latest_answer": "Five",
+      "question": "How many issues of National Geographic have I finished reading?",
+      "question_date": "2023/07/18 (Tue) 09:43",
+      "session1_date": "2023/04/20 (Thu) 01:29",
+      "session1_evidence_turns": [
+        "I usually read news, science, and entertainment magazines. For newspapers, I've been reading The New York Times and The Daily News regularly. I've been enjoying The New Yorker for their fiction and National Geographic for their in-depth articles on science and nature - I just finished my third issue, and I'm currently on my fourth.",
+        "Can you help me fill in the National Geographic section of the spreadsheet? I remember finishing three issues and I'm currently on my fourth."
+      ],
+      "session2_date": "2023/07/15 (Sat) 23:48"
+    },
+    {
+      "id": "b01defab",
+      "latest_answer": "Yes",
+      "question": "Did I finish reading 'The Nightingale' by Kristin Hannah?",
+      "question_date": "2023/04/23 (Sun) 13:41",
+      "session1_date": "2023/01/21 (Sat) 18:13",
+      "session1_evidence_turns": [
+        "I'm glad I picked up \"The Song of Achilles\" based on the staff recommendation; now I'm even more excited to dive into these new titles. By the way, I've been meaning to get back to \"The Nightingale\" by Kristin Hannah, which I put down temporarily because it was getting too emotional - do you think I'll be able to finish it in time for our next book club discussion if I dedicate my daily commute to it?"
+      ],
+      "session2_date": "2023/03/30 (Thu) 16:23"
+    },
+    {
+      "id": "4b24c848",
+      "latest_answer": "five",
+      "question": "How many tops have I bought from H&M so far?",
+      "question_date": "2023/10/20 (Fri) 18:28",
+      "session1_date": "2023/08/11 (Fri) 16:44",
+      "session1_evidence_turns": [
+        "I've already bought three tops from H&M, I'm really loving their summer collection. Do you know if they have a loyalty program or rewards card that I can sign up for?"
+      ],
+      "session2_date": "2023/09/30 (Sat) 22:38"
+    },
+    {
+      "id": "7e974930",
+      "latest_answer": "$420",
+      "question": "How much did I earn at the Downtown Farmers Market on my most recent visit?",
+      "question_date": "2023/10/02 (Mon) 04:40",
+      "session1_date": "2023/04/11 (Tue) 07:47",
+      "session1_evidence_turns": [
+        "Here's the info you requested. I'll just list them out: \n\nMarch 18th, Downtown Farmers Market, $220; March 25th, Arts and Crafts Fair, $85; April 1st, Earth Day Market, $25; May 6th, Downtown Farmers Market, $350; May 13th, Mother's Day Market, $200; May 20th, Foodie Festival, $400."
+      ],
+      "session2_date": "2023/09/30 (Sat) 08:34"
+    },
+    {
+      "id": "59524333",
+      "latest_answer": "6:00 pm",
+      "question": "What time do I usually go to the gym?",
+      "question_date": "2023/06/08 (Thu) 00:54",
+      "session1_date": "2023/02/11 (Sat) 15:33",
+      "session1_evidence_turns": [
+        "I'm leaning towards Todoist since I already use it for task management, but I want to make sure it can fit into my daily routine. Can you suggest the best way to set reminders for my gym sessions, which I usually go to at 7:00 pm on Mondays, Wednesdays, and Fridays?"
+      ],
+      "session2_date": "2023/05/30 (Tue) 20:57"
+    },
+    {
+      "id": "50635ada",
+      "latest_answer": "Premier Silver",
+      "question": "What was my previous frequent flyer status on United Airlines before I got the current status?",
+      "question_date": "2023/06/19 (Mon) 14:41",
+      "session1_date": "2022/09/16 (Fri) 13:18",
+      "session1_evidence_turns": [
+        "I actually just hit 20,000 miles on United Airlines, which means I'm finally eligible for Premier Silver status. Can you tell me how many miles I need to book a one-way economy ticket to LA from DC?"
+      ],
+      "session2_date": "2023/05/30 (Tue) 03:31"
+    },
+    {
+      "id": "f685340e",
+      "latest_answer": "Previously, you play tennis with your friends at the local park every week (on Sunday). Currently, you play tennis every other week (on Sunday).",
+      "question": "How often do I play tennis with my friends at the local park previously? How often do I play now?",
+      "question_date": "2023/08/15 (Tue) 05:55",
+      "session1_date": "2023/03/11 (Sat) 07:01",
+      "session1_evidence_turns": [
+        "I'm thinking of ordering some new athletic socks online, but I'm not sure which brand to go with. Can you give me some recommendations? By the way, I was just at the local park last Sunday, and I saw some people playing tennis - reminds me of my own weekly tennis sessions with friends."
+      ],
+      "session2_date": "2023/07/30 (Sun) 01:19"
+    },
+    {
+      "id": "dfde3500",
+      "latest_answer": "Wednesday",
+      "question": "What day of the week did I meet with my previous language exchange tutor Juan?",
+      "question_date": "2023/06/25 (Sun) 04:48",
+      "session1_date": "2023/05/26 (Fri) 01:49",
+      "session1_evidence_turns": [
+        "I had a language exchange class at a local language school, where I'm paired with a Colombian tutor named Juan. We meet every Wednesday evening, and he helps me with my Spanish pronunciation and grammar while I assist him with his English vocabulary. Now I remember! My language exchange class with Juan is on Wednesday evening."
+      ],
+      "session2_date": "2023/05/26 (Fri) 01:55"
+    }
+  ]
+}

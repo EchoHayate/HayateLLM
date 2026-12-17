@@ -1,0 +1,110 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "THINKING_MODE_ON_VS_OFF_PURE_SOFTMAX_KV_WEIGHTS_N200_REPORT",
+  "legal_compliance_n200": {
+    "arms_thinking_on": {
+      "bare_think_on": {
+        "avg_generated_tokens": 1066.3,
+        "closed_think_200": "125/200",
+        "field_accuracy_1000": 0.189,
+        "strict_pass_200": "4/200",
+        "strict_pass_rate": 0.02,
+        "sum_eval_gpu_seconds": 736.28
+      },
+      "full_kv_think_on": {
+        "avg_generated_tokens": 908.1,
+        "closed_think_200": "173/200",
+        "field_accuracy_1000": 0.835,
+        "strict_pass_200": "167/200",
+        "strict_pass_rate": 0.835,
+        "sum_eval_gpu_seconds": 2947.62
+      },
+      "pure_softmax_weights_10pct_think_on": {
+        "avg_generated_tokens": 1275.8,
+        "closed_think_200": "4/200",
+        "compile_gpu_seconds": 20.21,
+        "field_accuracy_1000": 0.015,
+        "pure_weight_mib": 50.45,
+        "strict_pass_200": "3/200",
+        "strict_pass_rate": 0.015,
+        "sum_eval_gpu_seconds": 900.73
+      },
+      "pure_softmax_weights_20pct_think_on": {
+        "avg_generated_tokens": 1182.2,
+        "closed_think_200": "65/200",
+        "compile_gpu_seconds": 24.1,
+        "field_accuracy_1000": 0.281,
+        "pure_weight_mib": 100.48,
+        "strict_pass_200": "56/200",
+        "strict_pass_rate": 0.28,
+        "sum_eval_gpu_seconds": 919.77
+      }
+    },
+    "domain": "legal_compliance",
+    "mcnemar_w20_vs_bare_think_on": {
+      "a_only": 53,
+      "b_only": 1,
+      "two_sided_p": 6.106226635438361e-15
+    },
+    "mcnemar_w20_vs_full_kv_think_on": {
+      "a_only": 4,
+      "b_only": 115,
+      "two_sided_p": 2.4741311576559258e-29
+    },
+    "verified_initial_kv_len": 0
+  },
+  "med_triage_n200": {
+    "arms_thinking_on": {
+      "bare_think_on": {
+        "avg_generated_tokens": 1039.8,
+        "closed_think_200": "130/200",
+        "field_accuracy_1000": 0.215,
+        "strict_pass_200": "1/200",
+        "strict_pass_rate": 0.005,
+        "sum_eval_gpu_seconds": 745.5
+      },
+      "full_kv_think_on": {
+        "avg_generated_tokens": 605.9,
+        "closed_think_200": "199/200",
+        "field_accuracy_1000": 0.958,
+        "strict_pass_200": "168/200",
+        "strict_pass_rate": 0.84,
+        "sum_eval_gpu_seconds": 2437.65
+      },
+      "pure_softmax_weights_10pct_think_on": {
+        "avg_generated_tokens": 1105.7,
+        "closed_think_200": "77/200",
+        "compile_gpu_seconds": 23.5,
+        "field_accuracy_1000": 0.276,
+        "pure_weight_mib": 62.64,
+        "strict_pass_200": "41/200",
+        "strict_pass_rate": 0.205,
+        "sum_eval_gpu_seconds": 932.18
+      },
+      "pure_softmax_weights_20pct_think_on": {
+        "avg_generated_tokens": 906.6,
+        "closed_think_200": "132/200",
+        "compile_gpu_seconds": 24.97,
+        "field_accuracy_1000": 0.63,
+        "pure_weight_mib": 124.72,
+        "strict_pass_200": "114/200",
+        "strict_pass_rate": 0.57,
+        "sum_eval_gpu_seconds": 903.29
+      }
+    },
+    "domain": "med_triage",
+    "mcnemar_w20_vs_bare_think_on": {
+      "a_only": 113,
+      "b_only": 0,
+      "two_sided_p": 1.925929944387236e-34
+    },
+    "mcnemar_w20_vs_full_kv_think_on": {
+      "a_only": 14,
+      "b_only": 68,
+      "two_sided_p": 1.1349339471612943e-09
+    },
+    "verified_initial_kv_len": 0
+  },
+  "parallel_gpus_used": 4,
+  "wall_seconds": 2892.0
+}

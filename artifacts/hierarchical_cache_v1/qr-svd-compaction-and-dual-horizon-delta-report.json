@@ -1,0 +1,163 @@
+{
+  "elapsed_seconds": 2056.06,
+  "experiment_1_qr_svd_old_slice_compaction_48facts": {
+    "data_free_compaction_vs_fifo_sweep": [
+      {
+        "compaction_wall_ms": 608.66,
+        "frobenius_energy_retained": 0.968352,
+        "naive_fifo_slice_eviction_matched_rank": {
+          "hot_session4_12_pass": "1/12",
+          "old_3sessions_36_pass": "2/36",
+          "per_session_12": [
+            0,
+            1,
+            1,
+            1
+          ],
+          "resident_mib": 53.02,
+          "total_48_acc": 0.0625,
+          "total_48_pass": "3/48"
+        },
+        "old_3slices_rank_compression": "24 -> 18",
+        "qr_svd_compacted": {
+          "hot_session4_12_pass": "11/12",
+          "old_3sessions_36_pass": "30/36",
+          "per_session_12": [
+            10,
+            10,
+            10,
+            11
+          ],
+          "resident_mib": 53.02,
+          "total_48_acc": 0.8542,
+          "total_48_pass": "41/48"
+        },
+        "total_slot_rank": 26
+      },
+      {
+        "compaction_wall_ms": 802.35,
+        "frobenius_energy_retained": 0.905252,
+        "naive_fifo_slice_eviction_matched_rank": {
+          "hot_session4_12_pass": "1/12",
+          "old_3sessions_36_pass": "0/36",
+          "per_session_12": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "resident_mib": 40.78,
+          "total_48_acc": 0.0208,
+          "total_48_pass": "1/48"
+        },
+        "old_3slices_rank_compression": "24 -> 12",
+        "qr_svd_compacted": {
+          "hot_session4_12_pass": "10/12",
+          "old_3sessions_36_pass": "29/36",
+          "per_session_12": [
+            8,
+            10,
+            11,
+            10
+          ],
+          "resident_mib": 40.78,
+          "total_48_acc": 0.8125,
+          "total_48_pass": "39/48"
+        },
+        "total_slot_rank": 20
+      },
+      {
+        "compaction_wall_ms": 1390.17,
+        "frobenius_energy_retained": 0.828355,
+        "naive_fifo_slice_eviction_matched_rank": {
+          "hot_session4_12_pass": "0/12",
+          "old_3sessions_36_pass": "0/36",
+          "per_session_12": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "resident_mib": 32.62,
+          "total_48_acc": 0.0,
+          "total_48_pass": "0/48"
+        },
+        "old_3slices_rank_compression": "24 -> 8",
+        "qr_svd_compacted": {
+          "hot_session4_12_pass": "10/12",
+          "old_3sessions_36_pass": "28/36",
+          "per_session_12": [
+            8,
+            10,
+            10,
+            10
+          ],
+          "resident_mib": 32.62,
+          "total_48_acc": 0.7917,
+          "total_48_pass": "38/48"
+        },
+        "total_slot_rank": 16
+      }
+    ],
+    "uncompacted_4slice_r32_baseline": {
+      "hot_session4_12_pass": "11/12",
+      "old_3sessions_36_pass": "31/36",
+      "per_session_12": [
+        10,
+        10,
+        11,
+        11
+      ],
+      "resident_mib": 65.25,
+      "total_48_acc": 0.875,
+      "total_48_pass": "42/48"
+    }
+  },
+  "experiment_2_longmemeval_70_dual_horizon_delta_qa": {
+    "arms": {
+      "bge_large_rag_top2": {
+        "dual_delta_70_acc": 0.2429,
+        "dual_delta_70_pass": "17/70"
+      },
+      "decay_lora_r8": {
+        "dual_delta_70_acc": 0.1857,
+        "dual_delta_70_pass": "13/70"
+      },
+      "full_context_kv_oracle": {
+        "dual_delta_70_acc": 0.6429,
+        "dual_delta_70_pass": "45/70"
+      },
+      "hitep_dual_horizon_parallel": {
+        "dual_delta_70_acc": 0.2714,
+        "dual_delta_70_pass": "19/70"
+      },
+      "single_horizon_early_pos1": {
+        "dual_delta_70_acc": 0.1429,
+        "dual_delta_70_pass": "10/70"
+      },
+      "single_horizon_latest_pos2": {
+        "dual_delta_70_acc": 0.1714,
+        "dual_delta_70_pass": "12/70"
+      }
+    },
+    "mcnemar_dual_vs_bge_top2": {
+      "a_only": 16,
+      "b_only": 14,
+      "two_sided_p": 0.855535551905632
+    },
+    "mcnemar_dual_vs_decay_lora": {
+      "a_only": 14,
+      "b_only": 8,
+      "two_sided_p": 0.28627872467041016
+    },
+    "mcnemar_dual_vs_single_latest": {
+      "a_only": 14,
+      "b_only": 7,
+      "two_sided_p": 0.18924713134765625
+    }
+  },
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "QR_SVD_SLICE_COMPACTION_AND_DUAL_HORIZON_DELTA_REPORT",
+  "parallel_gpus_used": 4,
+  "ssh_wall_seconds": 2057.34
+}

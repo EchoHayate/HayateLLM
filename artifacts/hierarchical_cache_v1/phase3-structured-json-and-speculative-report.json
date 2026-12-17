@@ -1,0 +1,67 @@
+{
+  "kind": "HAYATELLM_PHASE3_STRUCTURED_JSON_AND_ZERO_MEMORY_SPECULATIVE_REPORT",
+  "date": "2026-12-17",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model": "Qwen3-8B",
+  "phase_3a_structured_json_schema_guided_decoding": {
+    "workload": "32 clinical note extraction requests under stochastic sampling (temperature=0.85, top_p=0.95, top_k=50) with conversational temptation prompt",
+    "schema_fields": {
+      "patient_id": "integer",
+      "triage_level": "enum[CRITICAL, URGENT, ROUTINE]",
+      "dosage_mg": "number",
+      "requires_icu": "boolean",
+      "department": "string"
+    },
+    "first_time_vocab_trie_and_schema_compile_ms": 1722.22,
+    "cached_schema_compile_ms": 0.0723,
+    "unconstrained_qwen3_8b": {
+      "valid_json_schema_rate": "0/32 (0.0%)",
+      "exact_field_extraction_rate": "0/32 (0.0%)",
+      "seconds": 1.44,
+      "tok_per_s": 2057.1
+    },
+    "official_sglang_xgrammar_flashinfer": {
+      "valid_json_schema_rate": "32/32 (100.0%)",
+      "seconds": 0.885,
+      "tok_per_s": 1983.4
+    },
+    "hayatellm_compiled_dfa_triton_bitmask": {
+      "valid_json_schema_rate": "32/32 (100.0%)",
+      "exact_field_extraction_rate": "32/32 (100.0%)",
+      "seconds": 1.522,
+      "tok_per_s": 1995.7,
+      "throughput_ratio_vs_sglang_xgrammar": 1.006,
+      "throughput_retention_vs_unconstrained": 0.97,
+      "sample_output": "{\n  \"patient_id\": 10400,\n  \"triage_level\": \"CRITICAL\",\n  \"dosage_mg\": 12.5,\n  \"requires_icu\": true,\n  \"department\": \"Cardiology\"\n}"
+    }
+  },
+  "phase_3b_cpp17_zero_memory_ngram_speculative_decoding": {
+    "extra_draft_model_vram_bytes": 0,
+    "code_refactoring_8_tasks_single_stream_b1": {
+      "total_generated_tokens": 1536,
+      "exact_sequence_parity_vs_greedy": "8/8 (100% bit-for-bit lossless)",
+      "official_sglang_b1_seconds": 17.496,
+      "official_sglang_b1_tok_per_s": 87.8,
+      "hayatellm_standard_cudagraph_b1_seconds": 18.557,
+      "hayatellm_standard_cudagraph_b1_tok_per_s": 82.8,
+      "hayatellm_speculative_k5_b1_seconds": 11.307,
+      "hayatellm_speculative_k5_b1_tok_per_s": 135.8,
+      "speedup_vs_hayatellm_standard": 1.64,
+      "speedup_vs_official_sglang_b1": 1.55,
+      "spec_stats": {
+        "spec_verify_steps": 267,
+        "spec_proposed_tokens": 1326,
+        "spec_accepted_tokens": 1165,
+        "acceptance_rate": 0.8786
+      }
+    },
+    "compressed_32k_l0_quote_extraction_synergy_b1": {
+      "mechanism": "C++17 retains raw 32K token IDs in CPU RAM (128 KB) while 32K KV is compressed into L0 INT8 Thin Directory + Weight Dictionary + Split-K micro-prefill verification",
+      "l0_standard_b1_seconds": 2.553,
+      "l0_standard_b1_tok_per_s": 48.2,
+      "l0_speculative_k5_b1_seconds": 1.357,
+      "l0_speculative_k5_b1_tok_per_s": 68.5,
+      "wall_clock_speedup": 1.88
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "study": "Anti-Cherry-Picking Adversarial & Host-DRAM Offloading Audit (SGLang HiCache 320GB, vLLM 0.26.0 Native CPU Offload 320GiB, Cold-Start K=1..8 Break-Even, Hostile Short-1K, and High-Entropy Random Key Stress Test)",
+  "date": "2026-12-17",
+  "hardware": "NVIDIA A100-PCIE-80GB (81,920 MiB HBM) + 2.0 TB Host DDR4 DRAM",
+  "oss_quickstart_smoke_verification": {
+    "pyproject_toml_valid": true,
+    "example_basic_demo": "PASS",
+    "example_json_schema_and_speculative_demo": "PASS (exact schema match + lossless refactor)",
+    "example_auto_l1_eviction_archive_and_wakeup_demo": "PASS (Auto-Archived=1, L2->L0 Wakeups=1, exact override code HAYATE-7741-OMEGA)"
+  },
+  "part1_host_dram_kv_offloading_showdown": {
+    "fairness_protocol": "Both SGLang HiCache (320 GB Host RAM) and vLLM 0.26.0 Native CPU KV Offload (320 GiB Host RAM) were explicitly pre-warmed across all 48 and 128 32K tenants BEFORE timing so they achieved 100% Host-DRAM KV hits (zero 32K prefill recomputation).",
+    "single_model_full_80gb_with_320gb_host_ram": {
+      "hayate_llm_0gb_host_ram": {
+        "host_dram_used_gb": 0,
+        "engine_init_seconds": 25.33,
+        "tenants_48_interleaved_tok_per_s": 401.6,
+        "tenants_48_grouped_tok_per_s": 331.2,
+        "tenants_128_distinct_tok_per_s": 250.3
+      },
+      "sglang_fp8_plus_hicache_320gb_host_ram": {
+        "host_dram_reserved_gb": 320,
+        "engine_init_seconds": 217.6,
+        "nvidia_smi_used_mib": 75961,
+        "tenants_48_interleaved_seconds": 71.5,
+        "tenants_48_interleaved_tok_per_s": 229.1,
+        "tenants_48_grouped_seconds": 40.82,
+        "tenants_48_grouped_tok_per_s": 401.4,
+        "tenants_128_distinct_seconds": 60.21,
+        "tenants_128_distinct_tok_per_s": 272.1
+      },
+      "vllm_026_fp8_plus_native_cpu_offload_320gib_host_ram": {
+        "host_dram_reserved_gib": 320.0,
+        "engine_init_seconds": 1070.17,
+        "nvidia_smi_used_mib": 77103,
+        "tenants_48_interleaved_seconds": 185.51,
+        "tenants_48_interleaved_tok_per_s": 88.3,
+        "tenants_48_grouped_seconds": 79.45,
+        "tenants_48_grouped_tok_per_s": 206.2,
+        "tenants_128_distinct_seconds": 113.48,
+        "tenants_128_distinct_tok_per_s": 144.4
+      }
+    },
+    "same_gpu_3model_colocation_with_192gb_host_ram": {
+      "models": "2x Qwen3-8B + 1x Meta-Llama-3.1-8B-Instruct on 1x 80GB A100 (48x 32K tenants, 96 interleaved requests)",
+      "hayate_llm_coloc3_0gb_host_ram": {
+        "simultaneous_wall_seconds": 34.7,
+        "aggregate_card_tok_per_s": 354.2
+      },
+      "sglang_fp8_plus_hicache_192gb_coloc3": {
+        "nvidia_smi_peak_used_mib": 71510,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-A": 116.71,
+          "Qwen3-8B-Instance-B": 116.68,
+          "Llama-3.1-8B-Instance-C": 116.09
+        },
+        "simultaneous_wall_seconds": 116.76,
+        "aggregate_card_tok_per_s": 105.2,
+        "hayate_speedup_over_sglang_hicache_coloc3": "3.37x"
+      },
+      "vllm_026_fp8_gpu_only_coloc3": {
+        "simultaneous_wall_seconds": 501.72,
+        "aggregate_card_tok_per_s": 24.5,
+        "hayate_speedup_over_vllm_fp8_coloc3": "14.46x"
+      }
+    }
+  },
+  "part2_cold_start_reuse_breakeven_curve_32_tenants_32k": {
+    "protocol": "32 brand-new 32K tenants starting 100% cold (zero pre-compiled cache). Cumulative wall-clock seconds across K=1, 2, 3, 4, 8 queries per tenant, INCLUDING 100% of HayateLLM's 99.34s SVD archival time (~3.10s per 32K tenant).",
+    "cumulative_wall_seconds": {
+      "K=1_one_shot_cold": {
+        "hayate_eager_compile_all_32": 244.67,
+        "hayate_lazy_l1_if_unarchived": 145.33,
+        "vllm_026_fp8_gpu_only": 139.78,
+        "sglang_fp8_plus_160gb_hicache": 177.46,
+        "honest_verdict": "At K=1 (pure one-shot, zero reuse), eagerly compiling 32K contexts into weights LOSES by 1.75x vs vLLM FP8 (244.7s vs 139.8s)."
+      },
+      "K=2_first_reuse": {
+        "hayate_including_compile": 279.95,
+        "vllm_026_fp8_gpu_only": 283.58,
+        "sglang_fp8_plus_160gb_hicache": 192.9,
+        "honest_verdict": "HayateLLM already breaks even and overtakes GPU-only vLLM 0.26.0 FP8 at K=2 (first follow-up turn!), while trailing 160GB Host-DRAM HiCache when abundant uncontended Host RAM is available."
+      },
+      "K=3": {
+        "hayate_including_compile": 302.71,
+        "vllm_026_fp8_gpu_only": 448.88,
+        "sglang_fp8_plus_160gb_hicache": 208.29
+      },
+      "K=4": {
+        "hayate_including_compile": 325.51,
+        "vllm_026_fp8_gpu_only": 592.12,
+        "sglang_fp8_plus_160gb_hicache": 223.89
+      },
+      "K=8": {
+        "hayate_including_compile": 416.58,
+        "vllm_026_fp8_gpu_only": 1202.47,
+        "sglang_fp8_plus_160gb_hicache": 285.52
+      }
+    }
+  },
+  "part3_hostile_short_1k_context_benchmark": {
+    "workload": "128 tenants x 1,024-token short context, 256 interleaved requests x 128 output tokens (all 128 tenants = 131K tokens fit 100% in GPU HBM without eviction)",
+    "vllm_026_fp8_tok_per_s": 4435.4,
+    "sglang_fp8_tok_per_s": 4262.9,
+    "hayate_native_bf16_l1_kv_tok_per_s": 3889.5,
+    "hayate_forced_rank384_latent_on_1k_tok_per_s": 2156.9,
+    "honest_verdict": "Never compress short contexts (<= 2K-4K tokens): native KV fits easily in HBM and runs at 3,890-4,435 tok/s, whereas forcing rank-384 latent projection on a 1K prompt is 1.80x slower (2,157 tok/s)."
+  },
+  "part4_adversarial_high_entropy_random_key_stress_test": {
+    "workload": "240 dense cryptographic ledger rows (~16,384 tokens) with zero semantic redundancy, probing exact character-for-character recall of 48 random 12-character alphanumeric SecretKeys",
+    "full_bf16_kv_oracle": "47/48 (97.9%)",
+    "hayate_single_dict_r192_overcompressed": "22/48 (45.8%)",
+    "hayate_single_dict_r384": "43/48 (89.6%)",
+    "hayate_dual_elastic_segmented_r384": "46/48 (95.8%)",
+    "honest_verdict": "Aggressive single-dictionary low rank (r=192) breaks down on incompressible random strings (45.8%); single-dict r=384 retains 89.6%, and Dual-Elastic Segmented r=384 recovers 95.8% (46/48 vs 47/48 Oracle)."
+  }
+}

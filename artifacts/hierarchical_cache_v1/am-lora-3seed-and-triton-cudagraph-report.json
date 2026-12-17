@@ -1,0 +1,70 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "AM_LORA_3SEED_ZERO_EXEMPLAR_AND_TRITON_CUDAGRAPH_CLOSEOUT",
+  "legal_n200_am20_plus_8seed_lora_3seeds": {
+    "field_accuracies_1000": [
+      0.77,
+      0.77,
+      0.66
+    ],
+    "mean_compile_seconds": 47.67,
+    "mean_field_accuracy_1000": 0.7333,
+    "mean_strict_pass_rate": 0.6467,
+    "seeds": [
+      42,
+      137,
+      2026
+    ],
+    "std_strict_pass_rate": 0.0837,
+    "strict_pass_rates": [
+      0.695,
+      0.695,
+      0.55
+    ],
+    "zero_exemplar_bare_manual_control": {
+      "field_accuracy_1000": 0.521,
+      "strict_pass_200": "65/200",
+      "strict_pass_rate": 0.325,
+      "total_compile_seconds": 77.614
+    }
+  },
+  "med_n200_am20_plus_8seed_lora_3seeds": {
+    "field_accuracies_1000": [
+      0.712,
+      0.691,
+      0.814
+    ],
+    "mean_compile_seconds": 51.86,
+    "mean_field_accuracy_1000": 0.739,
+    "mean_strict_pass_rate": 0.4817,
+    "seeds": [
+      42,
+      137,
+      2026
+    ],
+    "std_strict_pass_rate": 0.0737,
+    "strict_pass_rates": [
+      0.455,
+      0.425,
+      0.565
+    ],
+    "zero_exemplar_bare_manual_control": {
+      "field_accuracy_1000": 0.437,
+      "strict_pass_200": "15/200",
+      "strict_pass_rate": 0.075,
+      "total_compile_seconds": 74.804
+    }
+  },
+  "tinyvllm_triton_paged_am_beta_cudagraph_verification": {
+    "am20_seq_len": 448,
+    "batch_size": 16,
+    "cudagraph_capture_zero_cpu_sync": true,
+    "cudagraph_vs_eager_parity": true,
+    "decode_36layer_cudagraph_triton_am448_plus_7mod_lora_ms": 27.659,
+    "decode_36layer_full_2240tok_sdpa_ms": 16.543,
+    "decode_36layer_triton_paged_am448_attn_only_ms": 18.205,
+    "full_seq_len": 2240,
+    "layers": 36,
+    "triton_vs_torch_max_abs_diff_bf16": 0.000122
+  }
+}

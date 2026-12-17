@@ -1,0 +1,142 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "gpu_pool_count": 5,
+  "kind": "SIX_CRITIQUES_BGE_LARGE_MEM0_TEXT_AND_OOD_ROUTER_REPORT",
+  "models": {
+    "Meta-Llama-3.1-8B-Instruct": {
+      "arms": {
+        "bge_large_rag_top1": {
+          "colloquial_ood_s1_70_acc": 0.3429,
+          "colloquial_ood_s1_70_f1": 0.3301,
+          "colloquial_ood_s1_70_pass": "24/70",
+          "combined_148_acc": 0.3041,
+          "combined_148_pass": "45/148",
+          "latest_78_acc": 0.2692,
+          "latest_78_pass": "21/78",
+          "latest_78_token_f1": 0.2272
+        },
+        "bge_large_rag_top2_ts": {
+          "colloquial_ood_s1_70_acc": 0.4857,
+          "colloquial_ood_s1_70_f1": 0.4182,
+          "colloquial_ood_s1_70_pass": "34/70",
+          "combined_148_acc": 0.4257,
+          "combined_148_pass": "63/148",
+          "latest_78_acc": 0.3718,
+          "latest_78_pass": "29/78",
+          "latest_78_token_f1": 0.2767
+        },
+        "hitep_bg_kl_ood": {
+          "colloquial_ood_s1_70_acc": 0.5857,
+          "colloquial_ood_s1_70_f1": 0.446,
+          "colloquial_ood_s1_70_pass": "41/70",
+          "combined_148_acc": 0.6419,
+          "combined_148_pass": "95/148",
+          "latest_78_acc": 0.6923,
+          "latest_78_pass": "54/78",
+          "latest_78_token_f1": 0.431
+        },
+        "mem0_extracted_text_summary": {
+          "colloquial_ood_s1_70_acc": 0.5857,
+          "colloquial_ood_s1_70_f1": 0.4893,
+          "colloquial_ood_s1_70_pass": "41/70",
+          "combined_148_acc": 0.6081,
+          "combined_148_pass": "90/148",
+          "latest_78_acc": 0.6282,
+          "latest_78_pass": "49/78",
+          "latest_78_token_f1": 0.5986
+        }
+      },
+      "avg_prompt_tokens": {
+        "bge_top2": 1043.7,
+        "hitep_short": 75.3,
+        "mem0_text_summary": 655.3
+      },
+      "mcnemar_hitep_vs_bge_top1": {
+        "a_only": 64,
+        "b_only": 14,
+        "two_sided_p": 8.582179419760152e-09
+      },
+      "mcnemar_hitep_vs_bge_top2": {
+        "a_only": 51,
+        "b_only": 19,
+        "two_sided_p": 0.00016604182060301758
+      },
+      "mcnemar_hitep_vs_mem0_text": {
+        "a_only": 26,
+        "b_only": 21,
+        "two_sided_p": 0.5600646295802107
+      },
+      "router_colloquial_ood_s1_70_accuracy": "53/70",
+      "router_latest_78_accuracy": "72/78",
+      "wall_clock_seconds": 1060.49
+    },
+    "Qwen3-8B": {
+      "arms": {
+        "bge_large_rag_top1": {
+          "colloquial_ood_s1_70_acc": 0.3857,
+          "colloquial_ood_s1_70_f1": 0.3885,
+          "colloquial_ood_s1_70_pass": "27/70",
+          "combined_148_acc": 0.3243,
+          "combined_148_pass": "48/148",
+          "latest_78_acc": 0.2692,
+          "latest_78_pass": "21/78",
+          "latest_78_token_f1": 0.2301
+        },
+        "bge_large_rag_top2_ts": {
+          "colloquial_ood_s1_70_acc": 0.4571,
+          "colloquial_ood_s1_70_f1": 0.4061,
+          "colloquial_ood_s1_70_pass": "32/70",
+          "combined_148_acc": 0.4189,
+          "combined_148_pass": "62/148",
+          "latest_78_acc": 0.3846,
+          "latest_78_pass": "30/78",
+          "latest_78_token_f1": 0.3029
+        },
+        "hitep_bg_kl_ood": {
+          "colloquial_ood_s1_70_acc": 0.4,
+          "colloquial_ood_s1_70_f1": 0.3205,
+          "colloquial_ood_s1_70_pass": "28/70",
+          "combined_148_acc": 0.4459,
+          "combined_148_pass": "66/148",
+          "latest_78_acc": 0.4872,
+          "latest_78_pass": "38/78",
+          "latest_78_token_f1": 0.2664
+        },
+        "mem0_extracted_text_summary": {
+          "colloquial_ood_s1_70_acc": 0.4571,
+          "colloquial_ood_s1_70_f1": 0.3945,
+          "colloquial_ood_s1_70_pass": "32/70",
+          "combined_148_acc": 0.4932,
+          "combined_148_pass": "73/148",
+          "latest_78_acc": 0.5256,
+          "latest_78_pass": "41/78",
+          "latest_78_token_f1": 0.4479
+        }
+      },
+      "avg_prompt_tokens": {
+        "bge_top2": 1044.3,
+        "hitep_short": 52.3,
+        "mem0_text_summary": 351.7
+      },
+      "mcnemar_hitep_vs_bge_top1": {
+        "a_only": 44,
+        "b_only": 26,
+        "two_sided_p": 0.04139142867391546
+      },
+      "mcnemar_hitep_vs_bge_top2": {
+        "a_only": 40,
+        "b_only": 36,
+        "two_sided_p": 0.7310088822226052
+      },
+      "mcnemar_hitep_vs_mem0_text": {
+        "a_only": 21,
+        "b_only": 28,
+        "two_sided_p": 0.3916029105474905
+      },
+      "router_colloquial_ood_s1_70_accuracy": "55/70",
+      "router_latest_78_accuracy": "58/78",
+      "wall_clock_seconds": 672.16
+    }
+  },
+  "ssh_wall_seconds": 1748.27
+}

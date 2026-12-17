@@ -1,0 +1,38 @@
+{
+  "elapsed_seconds": 142.85,
+  "final_r32_48facts_accuracy": 0.8542,
+  "final_r32_48facts_cudagraph_pass": "41/48",
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "initial_pool_rank": 4,
+  "kind": "TINYVLLM_ONLINE_ELASTIC_RANK_GROWTH_E2E_REPORT",
+  "online_growth_steps": [
+    {
+      "loaded_rank": 8,
+      "pool_capacity_after": 8,
+      "rank_expanded_triggered": true,
+      "resident_mib": 16.312
+    },
+    {
+      "loaded_rank": 16,
+      "pool_capacity_after": 16,
+      "rank_expanded_triggered": true,
+      "resident_mib": 32.625
+    },
+    {
+      "loaded_rank": 24,
+      "pool_capacity_after": 32,
+      "rank_expanded_triggered": true,
+      "resident_mib": 48.938
+    },
+    {
+      "loaded_rank": 32,
+      "pool_capacity_after": 32,
+      "rank_expanded_triggered": false,
+      "resident_mib": 65.25
+    }
+  ]
+}

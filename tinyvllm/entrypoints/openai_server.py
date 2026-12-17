@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import time
+import uuid
+
+from tinyvllm.engine.async_llm_engine import AsyncLLMEngine
+from tinyvllm.sampling_params import SamplingParams
+
+
+def _build_sampling_params_from_body(body: dict) -> SamplingParams:
+    return SamplingParams(
+        temperature=float(body.get("temperature", 0.0)),
+        max_tokens=int(body.get("max_tokens", body.get("max_completion_tokens", 128))),
+        ignore_eos=bool(body.get("ignore_eos", False)),
+        top_p=float(body.get("top_p", 1.0)),
+        top_k=int(body.get("top_k", -1)),
+        min_p=float(body.get("min_p", 0.0)),
+        repetition_penalty=float(body.get("repetition_penalty", 1.0)),
+        stop_token_ids=list(body.get("stop_token_ids", ())),
+        seed=body.get("seed", None),
+        response_format=body.get("response_format", None),
+        speculative_lookahead=int(body.get("speculative_lookahead", 0)),
+        latent_dir_slot_id=int(body.get("latent_dir_slot_id", 0)),
+        lora_slot_id=int(body.get("lora_slot_id", 0)),
+    )
+
+
+class OpenAIServingServer:
+    """Zero-extra-dependency Asyncio HTTP/1.1 + SSE OpenAI-Compatible Server (/v1/chat/completions & /v1/completions)."""
+
+    def __init__(self, async_engine: AsyncLLMEngine, *, model_name: str = "hayate-llm"):
+        self.async_engine = async_engine
+        self.model_name = str(model_name)
+        self._server: asyncio.AbstractServer | None = None
+
+    async def start(self, host: str = "127.0.0.1", port: int = 8000) -> tuple[str, int]:
+        self._server = await asyncio.start_server(self._handle_client, host=host, port=port)
+        sock = self._server.sockets[0].getsockname()
+        return str(sock[0]), int(sock[1])
+
+    async def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._server = None
+
+    async def _send_json(self, writer: asyncio.StreamWriter, status: int, status_text: str, payload: dict) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        hdr = (
+            f"HTTP/1.1 {status} {status_text}\r\n"
+            f"Content-Type: application/json; charset=utf-8\r\n"
+            f"Content-Length: {len(raw)}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("ascii")
+        writer.write(hdr + raw)
+        await writer.drain()
+
+    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        try:
+            req_line = await reader.readline()
+            if not req_line:
+                return
+            parts = req_line.decode("latin-1").strip().split(" ")
+            if len(parts) < 2:
+                return
+            method, path = parts[0].upper(), parts[1].split("?", 1)[0]
+
+            headers: dict[str, str] = {}
+            while True:
+                line = await reader.readline()
+                if not line or line in (b"\r\n", b"\n"):
+                    break
+                if b":" in line:
+                    k, v = line.decode("latin-1").split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+
+            content_len = int(headers.get("content-length", "0"))
+            body_bytes = await reader.readexactly(content_len) if content_len > 0 else b"{}"
+
+            if method == "GET" and path == "/health":
+                await self._send_json(writer, 200, "OK", {"status": "ok", "model": self.model_name})
+                return
+            if method == "GET" and path == "/v1/models":
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "object": "list",
+                        "data": [{"id": self.model_name, "object": "model", "owned_by": "hayatellm"}],
+                    },
+                )
+                return
+
+            if method != "POST" or path not in ("/v1/chat/completions", "/v1/completions"):
+                await self._send_json(writer, 404, "Not Found", {"error": f"Unsupported route {method} {path}"})
+                return
+
+            body = json.loads(body_bytes.decode("utf-8") or "{}")
+            is_chat = path == "/v1/chat/completions"
+            is_stream = bool(body.get("stream", False))
+            sp = _build_sampling_params_from_body(body)
+            created_ts = int(time.time())
+
+            if "prompt_token_ids" in body:
+                prompt_in = [int(x) for x in body["prompt_token_ids"]]
+            elif is_chat:
+                msgs = body.get("messages", [])
+                tok = self.async_engine.tokenizer
+                if hasattr(tok, "apply_chat_template"):
+                    prompt_in = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True)
+                else:
+                    prompt_in = "\n".join(f"{m.get('role', 'user')}: {m.get('content', '')}" for m in msgs)
+            else:
+                prompt_in = body.get("prompt", "")
+
+            if not is_stream:
+                res = await self.async_engine.generate_one(prompt_in, sp, request_id=req_id)
+                if is_chat:
+                    choice = {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": res["text"]},
+                        "finish_reason": "stop",
+                    }
+                else:
+                    choice = {"index": 0, "text": res["text"], "finish_reason": "stop"}
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "id": req_id,
+                        "object": "chat.completion" if is_chat else "text_completion",
+                        "created": created_ts,
+                        "model": self.model_name,
+                        "choices": [choice],
+                        "usage": {"completion_tokens": len(res["token_ids"])},
+                        "hayate_metrics": {
+                            "ttft_ms": res["ttft_ms"],
+                            "tpot_ms": res["tpot_ms"],
+                            "total_latency_ms": res["total_latency_ms"],
+                        },
+                    },
+                )
+                return
+
+            # SSE Streaming Response (`text/event-stream`)
+            sse_hdr = (
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/event-stream; charset=utf-8\r\n"
+                "Cache-Control: no-cache\r\n"
+                "Connection: close\r\n\r\n"
+            ).encode("ascii")
+            writer.write(sse_hdr)
+            await writer.drain()
+
+            async for ch in self.async_engine.stream_generate(prompt_in, sp, request_id=req_id):
+                if is_chat:
+                    choice_delta = {
+                        "index": 0,
+                        "delta": {"content": ch.delta_text},
+                        "finish_reason": "stop" if ch.finished else None,
+                    }
+                    obj_kind = "chat.completion.chunk"
+                else:
+                    choice_delta = {
+                        "index": 0,
+                        "text": ch.delta_text,
+                        "finish_reason": "stop" if ch.finished else None,
+                    }
+                    obj_kind = "text_completion"
+                event_obj = {
+                    "id": req_id,
+                    "object": obj_kind,
+                    "created": created_ts,
+                    "model": self.model_name,
+                    "choices": [choice_delta],
+                }
+                writer.write(f"data: {json.dumps(event_obj, ensure_ascii=False)}\n\n".encode("utf-8"))
+                await writer.drain()
+
+            writer.write(b"data: [DONE]\n\n")
+            await writer.drain()
+        except (ConnectionResetError, BrokenPipeError):
+            await self.async_engine.abort(req_id)
+        finally:
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="HayateLLM OpenAI-Compatible Async Streaming Server")
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--max-model-len", type=int, default=32768)
+    parser.add_argument("--max-num-seqs", type=int, default=64)
+    parser.add_argument("--tensor-parallel-size", type=int, default=1)
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
+    parser.add_argument("--latent-slots", type=int, default=8)
+    parser.add_argument("--enable-auto-l1-archiver", action="store_true")
+    parser.add_argument("--multiprocess-engine", action="store_true")
+    args = parser.parse_args()
+
+    n_pages = (args.max_model_len + 255) // 256 + 1
+    eng_kw = dict(
+        max_num_seqs=args.max_num_seqs,
+        max_model_len=args.max_model_len,
+        max_num_batched_tokens=max(16384, args.max_model_len),
+        tensor_parallel_size=args.tensor_parallel_size,
+        gpu_memory_utilization=args.gpu_memory_utilization,
+        cpp_fast_scheduler=True,
+        latent_dir_max_slots=args.latent_slots,
+        latent_dir_layer_group_size=4,
+        latent_dir_num_blocks_per_group=n_pages * max(args.latent_slots, 1) + 16,
+        latent_dir_max_blocks_per_slot=n_pages,
+        latent_dir_max_rank=384,
+    )
+    arch_kw = (
+        dict(async_background=True, high_watermark_ratio=0.70, adaptive_svd_gate=True)
+        if (args.enable_auto_l1_archiver and args.latent_slots > 0)
+        else None
+    )
+
+    if args.multiprocess_engine:
+        from tinyvllm.engine.multiprocess_engine import MultiprocessAsyncLLMEngine
+
+        async def _serve_mp_forever():
+            mp_eng = MultiprocessAsyncLLMEngine(
+                args.model,
+                engine_kwargs=eng_kw,
+                archiver_kwargs=arch_kw,
+            )
+            srv = OpenAIServingServer(mp_eng, model_name=args.model.rstrip("/").split("/")[-1])
+            h, p = await srv.start(args.host, args.port)
+            print(f"HayateLLM Detached Multi-Process OpenAI Server listening on http://{h}:{p}", flush=True)
+            await asyncio.Event().wait()
+
+        asyncio.run(_serve_mp_forever())
+        return
+
+    from tinyvllm.engine.llm_engine import LLMEngine
+
+    eng = LLMEngine(args.model, **eng_kw)
+    if arch_kw is not None:
+        eng.enable_l1_eviction_latent_archiver(**arch_kw)
+
+    async def _serve_forever():
+        async_eng = AsyncLLMEngine(eng)
+        srv = OpenAIServingServer(async_eng, model_name=args.model.rstrip("/").split("/")[-1])
+        h, p = await srv.start(args.host, args.port)
+        print(f"HayateLLM OpenAI Server listening on http://{h}:{p}", flush=True)
+        await asyncio.Event().wait()
+
+    asyncio.run(_serve_forever())
+
+
+if __name__ == "__main__":
+    main()

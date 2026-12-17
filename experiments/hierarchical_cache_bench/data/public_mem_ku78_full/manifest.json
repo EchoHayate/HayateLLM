@@ -1,0 +1,8 @@
+{
+  "blind_contexts_sha256": "73f99c5952dab6ca6a2d799f0d2a393f14fb56d6bf94245aac9190536f3d9a06",
+  "dataset_version": "public_mem_ku78_full",
+  "histories_with_s1_prior_belief": 70,
+  "sealed_oracles_sha256": "b4a909e5dd5c734d842efb526a6c838ffb69e22028a343e1216b1cb51f54052a",
+  "source": "xiaowu0162/longmemeval-cleaned (ICLR 2025, ALL 78/78 official knowledge-update items, zero subsetting)",
+  "total_ku_histories": 78
+}

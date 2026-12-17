@@ -1,0 +1,167 @@
+{
+  "elapsed_seconds": 4038.87,
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "PURE_WEIGHT_ZERO_TEXT_ROOT_CAUSE_FIX_AND_OVERCOME_REPORT",
+  "parallel_gpus_used": 2,
+  "ssh_wall_seconds": 4040.73,
+  "tier2_legal_n40_pure_weights": {
+    "forensic_diagnostics": {
+      "blind_consensus_cases_kept": 248,
+      "blind_k5_teacher_true_accuracy": 0.8105,
+      "eval40_overlap_count": 0,
+      "heldout_blind_audit_misses_count": 6,
+      "heldout_blind_audit_total": 44,
+      "single_pass_greedy_full_kv_accuracy_ref": 0.725
+    },
+    "pure_weight_zero_text_arms": {
+      "0_full_bf16_kv_1pass_greedy_ref": {
+        "compression_vs_bf16_kv": 1.0,
+        "eval_40_wall_seconds": 65.22,
+        "field_accuracy_200": 0.78,
+        "per_tenant_state_mib": 496.55,
+        "strict_pass_40": "29/40",
+        "strict_pass_rate": 0.725
+      },
+      "1_prev_partial_qvd_1pass_112steps_ref": {
+        "compression_vs_bf16_kv": 10.15,
+        "field_accuracy_200": 0.63,
+        "per_tenant_state_mib": 48.94,
+        "strict_pass_40": "20/40",
+        "strict_pass_rate": 0.5
+      },
+      "2_partial_qvd_r16_k5_denoised_360steps": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 15.22,
+        "eval_40_wall_seconds": 14.51,
+        "extra_cheatsheet_tokens": 0,
+        "field_accuracy_200": 0.67,
+        "per_tenant_state_mib": 32.62,
+        "strict_pass_40": "22/40",
+        "strict_pass_rate": 0.55
+      },
+      "3_full_7mod_r16_train_split": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 5.96,
+        "eval_40_wall_seconds": 18.16,
+        "extra_cheatsheet_tokens": 0,
+        "field_accuracy_200": 0.735,
+        "per_tenant_state_mib": 83.25,
+        "strict_pass_40": "26/40",
+        "strict_pass_rate": 0.65
+      },
+      "4_full_7mod_r16_plus_act_nullspace_r8": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 3.98,
+        "eval_40_wall_seconds": 18.38,
+        "extra_cheatsheet_tokens": 0,
+        "field_accuracy_200": 0.69,
+        "per_tenant_state_mib": 124.88,
+        "strict_pass_40": "23/40",
+        "strict_pass_rate": 0.575
+      },
+      "5_full_7mod_r16_all_blind_420steps": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 5.96,
+        "eval_40_wall_seconds": 18.05,
+        "extra_cheatsheet_tokens": 0,
+        "field_accuracy_200": 0.68,
+        "per_tenant_state_mib": 83.25,
+        "strict_pass_40": "22/40",
+        "strict_pass_rate": 0.55
+      }
+    }
+  },
+  "tier3_locomo_n81_pure_weights": {
+    "forensic_diagnostics": {
+      "exact_session_dated_blind_qas_extracted": 366,
+      "heldout_blind_audit_misses_count": 33,
+      "heldout_blind_audit_total": 50
+    },
+    "pure_weight_zero_text_arms": {
+      "0_full_bf16_kv_ref": {
+        "compression_vs_bf16_kv": 1.0,
+        "mean_token_f1": 0.3982,
+        "overall_81_judge_acc": 0.4444,
+        "overall_81_pass": "36/81",
+        "per_tenant_state_mib": 1629.0
+      },
+      "1_dense_rag_top2_ref": {
+        "mean_token_f1": 0.304,
+        "overall_81_judge_acc": 0.3086,
+        "overall_81_pass": "25/81"
+      },
+      "2_prev_chopped_window_qvd_r40_ref": {
+        "by_category_judge_acc": {
+          "multi_hop": 0.4773,
+          "single_hop": 0.3636,
+          "temporal": 0.2308
+        },
+        "compression_vs_bf16_kv": 19.97,
+        "mean_token_f1": 0.3811,
+        "overall_81_judge_acc": 0.3827,
+        "overall_81_pass": "31/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "3_exact_session_date_qvd_r40_460steps": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.3636,
+          "single_hop": 0.1818,
+          "temporal": 0.3846
+        },
+        "compression_vs_bf16_kv": 19.97,
+        "eval_81_wall_seconds": 4.42,
+        "extra_retrieved_tokens": 0,
+        "mean_token_f1": 0.3025,
+        "overall_81_judge_acc": 0.3457,
+        "overall_81_pass": "28/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "4_full_7mod_r24_train_split": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.25,
+          "single_hop": 0.1818,
+          "temporal": 0.2308
+        },
+        "compression_vs_bf16_kv": 13.04,
+        "eval_81_wall_seconds": 4.72,
+        "extra_retrieved_tokens": 0,
+        "mean_token_f1": 0.2971,
+        "overall_81_judge_acc": 0.2346,
+        "overall_81_pass": "19/81",
+        "per_tenant_state_mib": 124.88
+      },
+      "5_full_7mod_r24_plus_act_nullspace_r8": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.3409,
+          "single_hop": 0.2727,
+          "temporal": 0.2692
+        },
+        "compression_vs_bf16_kv": 9.78,
+        "eval_81_wall_seconds": 4.22,
+        "extra_retrieved_tokens": 0,
+        "mean_token_f1": 0.3273,
+        "overall_81_judge_acc": 0.3086,
+        "overall_81_pass": "25/81",
+        "per_tenant_state_mib": 166.5
+      },
+      "6_full_7mod_r24_all_blind_500steps": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.3182,
+          "single_hop": 0.1818,
+          "temporal": 0.3077
+        },
+        "compression_vs_bf16_kv": 13.04,
+        "eval_81_wall_seconds": 4.04,
+        "extra_retrieved_tokens": 0,
+        "mean_token_f1": 0.3286,
+        "overall_81_judge_acc": 0.2963,
+        "overall_81_pass": "24/81",
+        "per_tenant_state_mib": 124.88
+      }
+    }
+  }
+}

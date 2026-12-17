@@ -1,0 +1,174 @@
+{
+  "kind": "QWEN25_72B_DENSE_AND_HAYATELLM_TP4_CUDAGRAPH_REPORT",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model_72b": "Qwen2.5-72B-Instruct (72.7B Dense, BF16, 80 layers, d=8192, ffn=29568)",
+  "hayatellm_tp4_cudagraph_engine": {
+    "engine": "HayateLLM (tinyvllm native TP=4 + CUDA Graph)",
+    "model": "Qwen2.5-72B-Instruct (72.7B Dense, BF16, 80 layers)",
+    "tensor_parallel_size": 4,
+    "cuda_graph_enabled": true,
+    "single_80gb_gpu_feasible": false,
+    "engine_init_and_graph_capture_sec": 97.56,
+    "per_gpu_allocated_vram_gib": [
+      65.83,
+      66.22,
+      66.23,
+      66.23
+    ],
+    "tp4_slot_broadcast_ms": 29427.14,
+    "extra_nccl_collectives_for_lora": 0,
+    "slot0_mixed_batch_exact_isolation": true,
+    "slot1_7mod_active_modulation": true,
+    "matched_batch_size": 8,
+    "decode_tokens_per_req": 64,
+    "long_prompt_tokens": 3823,
+    "short_promoted_tokens": 44,
+    "kv_saved_per_request_mib": 1180.94,
+    "kv_saved_batch8_gib": 9.23,
+    "total_fixed_o1_7mod_r16_mib_across_4gpus": 401.56,
+    "per_gpu_tp4_lora_shard_mib": 100.39,
+    "l1_full_kv_batch8_sec": 37.77,
+    "l1_full_kv_out_tok_per_s": 13.56,
+    "l0_tp4_7mod_lora_batch8_sec": 21.983,
+    "l0_tp4_7mod_lora_out_tok_per_s": 23.29,
+    "end_to_end_speedup_same_batch8": 1.72,
+    "register_receipt": {
+      "slot_id": 1,
+      "layers_loaded": 80,
+      "mlp_layers_loaded": 80,
+      "slot_resident_bytes": 215367680,
+      "rank_expanded": false
+    }
+  },
+  "bbh_n120_72b_dense": {
+    "eval_batch_size_uniform": 16,
+    "is_fixed_o1_rank_lora": true,
+    "prefix_kv_tokens_at_inference": 0,
+    "fixed_r8_3mod_lora_mib": 77.34,
+    "full_kv_prefix_mib_per_request": 453.44,
+    "single_req_kv_to_lora_ratio": 5.86,
+    "bare_0shot": {
+      "pass_120": "48/120",
+      "acc": 0.4,
+      "eval_sec": 148.78
+    },
+    "full_kv_teacher": {
+      "pass_120": "95/120",
+      "acc": 0.7917,
+      "eval_sec": 241.0
+    },
+    "fixed_r8_lora": {
+      "pass_120": "93/120",
+      "acc": 0.775,
+      "eval_sec": 59.9,
+      "speedup_vs_full_kv_same_batch": 4.02,
+      "compile_total_sec": 347.46,
+      "mcnemar_vs_bare_p": {
+        "a_only": 50,
+        "b_only": 5,
+        "two_sided_p": 2.1358426138817777e-10
+      },
+      "mcnemar_vs_full_kv_p": {
+        "a_only": 1,
+        "b_only": 3,
+        "two_sided_p": 0.625
+      }
+    }
+  },
+  "legal_n200_72b_dense": {
+    "eval_batch_size_uniform": 16,
+    "is_fixed_o1_rank_lora": true,
+    "prefix_kv_tokens_at_inference": 0,
+    "fixed_r16_7mod_lora_mib": 401.56,
+    "full_kv_prefix_mib_per_request": 1097.19,
+    "authored_self_consistent_train_pool": 21,
+    "bare_0shot": {
+      "strict_pass": "0/200",
+      "strict_acc": 0.0,
+      "field_acc": 0.254,
+      "eval_sec": 351.83
+    },
+    "full_kv_teacher": {
+      "strict_pass": "137/200",
+      "strict_acc": 0.685,
+      "field_acc": 0.766,
+      "eval_sec": 1571.46
+    },
+    "fixed_r16_7mod_lora": {
+      "strict_pass": "61/200",
+      "strict_acc": 0.305,
+      "field_acc": 0.629,
+      "eval_sec": 367.47,
+      "speedup_vs_full_kv_same_batch": 4.28,
+      "compile_total_sec": 1059.72,
+      "mcnemar_vs_bare_p": {
+        "a_only": 61,
+        "b_only": 0,
+        "two_sided_p": 8.673617379884035e-19
+      },
+      "mcnemar_vs_full_kv_p": {
+        "a_only": 9,
+        "b_only": 85,
+        "two_sided_p": 1.1976554450525877e-16
+      }
+    }
+  },
+  "longmemeval_n20_72b_dense": {
+    "n_conversations": 20,
+    "n_s1_override_probes": 20,
+    "total_probes": 40,
+    "ood_init_routing_acc": 0.1,
+    "arms": {
+      "bare": {
+        "latest_pass": "1/20",
+        "latest_acc": 0.05,
+        "initial_s1_pass": "0/20",
+        "initial_s1_acc": 0.0,
+        "combined_pass": "1/40",
+        "combined_acc": 0.025
+      },
+      "bge_large_top2": {
+        "latest_pass": "7/20",
+        "latest_acc": 0.35,
+        "initial_s1_pass": "7/20",
+        "initial_s1_acc": 0.35,
+        "combined_pass": "14/40",
+        "combined_acc": 0.35
+      },
+      "decay_lora_r16": {
+        "latest_pass": "4/20",
+        "latest_acc": 0.2,
+        "initial_s1_pass": "4/20",
+        "initial_s1_acc": 0.2,
+        "combined_pass": "8/40",
+        "combined_acc": 0.2
+      },
+      "hitep_temporal_lora_r16": {
+        "latest_pass": "4/20",
+        "latest_acc": 0.2,
+        "initial_s1_pass": "1/20",
+        "initial_s1_acc": 0.05,
+        "combined_pass": "5/40",
+        "combined_acc": 0.125
+      },
+      "full_kv": {
+        "latest_pass": "17/20",
+        "latest_acc": 0.85,
+        "initial_s1_pass": "1/20",
+        "initial_s1_acc": 0.05,
+        "combined_pass": "18/40",
+        "combined_acc": 0.45
+      }
+    },
+    "mcnemar_hitep_vs_decay_combined": {
+      "a_only": 2,
+      "b_only": 5,
+      "two_sided_p": 0.453125
+    },
+    "mcnemar_hitep_vs_bge_combined": {
+      "a_only": 4,
+      "b_only": 13,
+      "two_sided_p": 0.049041748046875
+    }
+  }
+}

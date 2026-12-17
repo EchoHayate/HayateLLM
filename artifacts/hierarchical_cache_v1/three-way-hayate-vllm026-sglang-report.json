@@ -1,0 +1,208 @@
+{
+  "kind": "THREE_WAY_HAYATELLM_VS_VLLM026_VS_SGLANG_SHOWDOWN_REPORT",
+  "date": "2026-12-17",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "memory_budget": {
+    "gpu_memory_utilization_or_mem_fraction_static": 0.55,
+    "workload_tokens_per_tenant": 32000,
+    "requests_per_run": 64,
+    "output_tokens_per_request": 128,
+    "total_generated_tokens_per_run": 8192
+  },
+  "production_upgrades_verified": [
+    "tinyvllm/csrc/hayate_fast_scheduler.cpp: C++17 zero-boxing scheduler with streaming events, stop_token_ids, abort_request(), and high-watermark victim pinning",
+    "tinyvllm/lora/paged_latent_index_pool.py: Group-Cached Transposed BF16 Gather + Chunked cuBLAS Tensor-Core + Single-Pass Register-Resident Triton Online-Softmax Prefill Engine (cuts 64x64 8-slot 32K prefill from 5.80s -> 2.235s, 2.60x faster)",
+    "tinyvllm/lora/l1_eviction_archiver.py: Proactive background CUDA-stream zero-stall L1->L2 archival (0.0000s foreground stall, 3/3 passkey accuracy)",
+    "tinyvllm/models/llama.py & rotary_embedding.py: Native LlamaForCausalLM with Llama-3 smooth piece-wise RoPE scaling and Production Sampler (Top-P, Top-K, Min-P, repetition_penalty, stop_token_ids)",
+    "tinyvllm/engine/async_llm_engine.py & tinyvllm/entrypoints/openai_server.py: Dynamic mid-flight continuous-batching AsyncLLMEngine and OpenAI-compatible HTTP/1.1 + SSE streaming server"
+  ],
+  "qwen3_8b_32k_three_way_showdown": {
+    "engine_init_and_capture_seconds": {
+      "official_vllm_0_26_0_fp8": 155.41,
+      "official_vllm_0_26_0_bf16": 130.79,
+      "official_sglang_fp8": 112.36,
+      "official_sglang_bf16": 103.82,
+      "hayatellm_cpp17_fused": 27.96
+    },
+    "tenants_8_32k_reqs_64": {
+      "official_sglang_bf16": {
+        "interleaved_seconds": 293.5,
+        "interleaved_tok_per_s": 27.9,
+        "grouped_warm_radix_seconds": 64.81,
+        "grouped_warm_radix_tok_per_s": 126.4
+      },
+      "official_vllm_0_26_0_bf16": {
+        "interleaved_seconds": 300.66,
+        "interleaved_tok_per_s": 27.2,
+        "grouped_warm_apc_seconds": 55.67,
+        "grouped_warm_apc_tok_per_s": 147.1
+      },
+      "official_sglang_fp8": {
+        "interleaved_seconds": 82.93,
+        "interleaved_tok_per_s": 98.8,
+        "grouped_warm_radix_seconds": 20.57,
+        "grouped_warm_radix_tok_per_s": 398.3
+      },
+      "official_vllm_0_26_0_fp8": {
+        "interleaved_seconds": 47.95,
+        "interleaved_tok_per_s": 170.8,
+        "grouped_warm_apc_seconds": 16.79,
+        "grouped_warm_apc_tok_per_s": 487.8
+      },
+      "hayatellm_cpp17_cublas_prefill": {
+        "prefill_only_64x64_seconds": 2.235,
+        "decode_only_127steps_seconds": 13.619,
+        "pure_decode_tok_per_s": 596.8,
+        "interleaved_seconds": 15.85,
+        "interleaved_tok_per_s": 516.7,
+        "grouped_warm_seconds": 15.88,
+        "grouped_warm_tok_per_s": 515.9,
+        "speedup_interleaved_vs_sglang_bf16": 18.52,
+        "speedup_interleaved_vs_vllm_bf16": 19.0,
+        "speedup_interleaved_vs_sglang_fp8": 5.23,
+        "speedup_grouped_vs_sglang_fp8": 1.3,
+        "speedup_interleaved_vs_vllm_fp8": 3.03,
+        "speedup_grouped_vs_vllm_fp8": 1.06
+      }
+    },
+    "tenants_16_32k_reqs_64": {
+      "official_sglang_bf16": {
+        "interleaved_seconds": 286.77,
+        "interleaved_tok_per_s": 28.6,
+        "grouped_radix_seconds": 118.17,
+        "grouped_radix_tok_per_s": 69.3
+      },
+      "official_vllm_0_26_0_bf16": {
+        "interleaved_seconds": 302.36,
+        "interleaved_tok_per_s": 27.1,
+        "grouped_apc_seconds": 91.56,
+        "grouped_apc_tok_per_s": 89.5
+      },
+      "official_sglang_fp8": {
+        "interleaved_seconds": 299.83,
+        "interleaved_tok_per_s": 27.3,
+        "grouped_radix_seconds": 151.16,
+        "grouped_radix_tok_per_s": 54.2
+      },
+      "official_vllm_0_26_0_fp8": {
+        "interleaved_seconds": 255.65,
+        "interleaved_tok_per_s": 32.0,
+        "grouped_apc_seconds": 85.39,
+        "grouped_apc_tok_per_s": 95.9
+      },
+      "hayatellm_cpp17_cublas_prefill": {
+        "interleaved_seconds": 16.34,
+        "interleaved_tok_per_s": 501.4,
+        "grouped_seconds": 16.25,
+        "grouped_tok_per_s": 504.3,
+        "speedup_interleaved_vs_sglang_fp8": 18.37,
+        "speedup_grouped_vs_sglang_fp8": 9.3,
+        "speedup_interleaved_vs_vllm_fp8": 15.67,
+        "speedup_grouped_vs_vllm_fp8": 5.26
+      }
+    }
+  },
+  "llama31_8b_instruct_32k_three_way_showdown": {
+    "native_qa_and_eot_stop_check": "2/2",
+    "sample_outputs": [
+      "TITAN-9482<|eot_id|>",
+      "133<|eot_id|>"
+    ],
+    "engine_init_and_capture_seconds": {
+      "official_vllm_0_26_0_fp8": 144.87,
+      "official_sglang_fp8": 105.55,
+      "hayatellm_native_llama_cpp17": 27.54
+    },
+    "tenants_8_32k_reqs_64": {
+      "official_sglang_fp8": {
+        "interleaved_seconds": 78.19,
+        "interleaved_tok_per_s": 104.8,
+        "grouped_warm_radix_seconds": 18.72,
+        "grouped_warm_radix_tok_per_s": 437.6
+      },
+      "official_vllm_0_26_0_fp8": {
+        "interleaved_seconds": 44.55,
+        "interleaved_tok_per_s": 183.9,
+        "grouped_warm_apc_seconds": 15.18,
+        "grouped_warm_apc_tok_per_s": 539.8
+      },
+      "hayatellm_native_llama_cpp17_cublas_prefill": {
+        "interleaved_seconds": 14.62,
+        "interleaved_tok_per_s": 560.3,
+        "grouped_warm_seconds": 14.59,
+        "grouped_warm_tok_per_s": 561.6,
+        "speedup_interleaved_vs_sglang_fp8": 5.35,
+        "speedup_grouped_vs_sglang_fp8": 1.28,
+        "speedup_interleaved_vs_vllm_fp8": 3.05,
+        "speedup_grouped_vs_vllm_fp8": 1.04
+      }
+    },
+    "tenants_16_32k_reqs_64": {
+      "official_sglang_fp8": {
+        "interleaved_seconds": 282.27,
+        "interleaved_tok_per_s": 29.0,
+        "grouped_radix_seconds": 136.38,
+        "grouped_radix_tok_per_s": 60.1
+      },
+      "official_vllm_0_26_0_fp8": {
+        "interleaved_seconds": 243.33,
+        "interleaved_tok_per_s": 33.7,
+        "grouped_apc_seconds": 78.57,
+        "grouped_apc_tok_per_s": 104.3
+      },
+      "hayatellm_native_llama_cpp17_cublas_prefill": {
+        "interleaved_seconds": 15.17,
+        "interleaved_tok_per_s": 540.1,
+        "grouped_seconds": 14.97,
+        "grouped_tok_per_s": 547.1,
+        "speedup_interleaved_vs_sglang_fp8": 18.62,
+        "speedup_grouped_vs_sglang_fp8": 9.1,
+        "speedup_interleaved_vs_vllm_fp8": 16.03,
+        "speedup_grouped_vs_vllm_fp8": 5.25
+      }
+    }
+  },
+  "batched_32k_passkey_parity_verification": {
+    "batched_9_queries_cublas_passkey_hits": "8/9",
+    "single_int8_triton_passkey_hits": "7/9",
+    "exact_answer_agreement": "8/9"
+  },
+  "zero_stall_background_cuda_stream_eviction": {
+    "mode": "High-Watermark Proactive Background CUDA-Stream L1->L2 Eviction",
+    "initial_3_topic_turn_latencies_s": [
+      3.73,
+      3.75,
+      3.75
+    ],
+    "switch_9_new_32k_topics_per_turn_s": [
+      3.76,
+      3.78,
+      3.79,
+      3.8,
+      3.83,
+      3.83,
+      3.84,
+      3.83,
+      3.84
+    ],
+    "foreground_eviction_stall_seconds": 0.0,
+    "async_background_archived_topics": 12,
+    "remention_3_evicted_32k_topics_s": 0.935,
+    "remention_passkey_accuracy": "3/3"
+  },
+  "online_openai_http_sse_streaming_32_staggered_32k_clients": {
+    "concurrent_sse_clients": 32,
+    "total_streamed_tokens": 2048,
+    "wall_seconds": 6.73,
+    "online_sse_tok_per_s": 304.2,
+    "median_ttft_ms": 1500.0,
+    "p95_ttft_ms": 2200.5,
+    "median_tpot_ms": 79.97,
+    "p95_tpot_ms": 79.97
+  },
+  "remaining_honest_engineering_gaps_for_next_steps": [
+    "Online AsyncLLMEngine currently runs in-process over asyncio rather than ZeroMQ multi-process EngineCore separation (needed to fully decouple HTTP tokenization under >200 concurrent clients).",
+    "C++17 fast path currently uses greedy CUDA Graphs when temperature=0 and eager Sampler when temperature>0; fusing GPU Top-P/Top-K sampling directly into the C++17 CUDA Graph will lift stochastic sampling to the same ~600 tok/s ceiling.",
+    "First-time cold-start ingestion of a brand-new 32K document still uses standard BF16 FlashAttention-2 prefill (~3.7s/32K); adding native FP8 E4M3 L1 hot attention and speculative decoding will further accelerate cold turns and low-batch latency."
+  ]
+}

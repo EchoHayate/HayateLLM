@@ -1,0 +1,153 @@
+{
+  "study": "Single-Dictionary Lossless Outlier-SVD (L + S) Ablation on 240-Row Random 12-Char Cryptographic Key Ledger (Qwen3-8B, Zero Multi-Segment Splitting)",
+  "date": "2026-12-18",
+  "hardware": "NVIDIA A100-PCIE-80GB",
+  "prefix_tokens_archived": 16384,
+  "num_probes": 48,
+  "ablation_results": {
+    "oracle_full_bf16_kv": {
+      "exact_12char_match": "47/48",
+      "exact_accuracy_pct": 97.92,
+      "char_level_match": "564/576",
+      "char_accuracy_pct": 97.92,
+      "memory_mib": 2304.0,
+      "compression_ratio": "1.00x"
+    },
+    "r192_1_baseline_old_single_dict": {
+      "exact_12char_match": "23/48",
+      "exact_accuracy_pct": 47.92,
+      "char_level_match": "386/576",
+      "char_accuracy_pct": 67.01,
+      "memory_mib": 68.78,
+      "compression_ratio": "33.50x"
+    },
+    "r192_2_unit_variance_sigma_in_weights": {
+      "exact_12char_match": "22/48",
+      "exact_accuracy_pct": 45.83,
+      "char_level_match": "392/576",
+      "char_accuracy_pct": 68.06,
+      "memory_mib": 68.78,
+      "compression_ratio": "33.50x"
+    },
+    "r192_3_plus_query_weighted_svd": {
+      "exact_12char_match": "29/48",
+      "exact_accuracy_pct": 60.42,
+      "char_level_match": "410/576",
+      "char_accuracy_pct": 71.18,
+      "memory_mib": 68.78,
+      "compression_ratio": "33.50x"
+    },
+    "r192_4_plus_L_plus_S_sparse_outliers_0p0pct_sanity": {
+      "exact_12char_match": "29/48",
+      "exact_accuracy_pct": 60.42,
+      "char_level_match": "410/576",
+      "char_accuracy_pct": 71.18,
+      "memory_mib": 68.78,
+      "sparse_outlier_extra_mib": 0.0,
+      "compression_ratio": "33.50x",
+      "k_residual_energy_before": 209951508.0,
+      "k_residual_energy_after": 209951508.0
+    },
+    "r192_4_plus_L_plus_S_sparse_outliers_1p5pct": {
+      "exact_12char_match": "38/48",
+      "exact_accuracy_pct": 79.17,
+      "char_level_match": "475/576",
+      "char_accuracy_pct": 82.47,
+      "memory_mib": 127.39,
+      "sparse_outlier_extra_mib": 58.62,
+      "compression_ratio": "18.09x",
+      "k_residual_energy_before": 209951508.0,
+      "k_residual_energy_after": 162832233.25
+    },
+    "r192_4_plus_L_plus_S_sparse_outliers_3p0pct": {
+      "exact_12char_match": "40/48",
+      "exact_accuracy_pct": 83.33,
+      "char_level_match": "504/576",
+      "char_accuracy_pct": 87.5,
+      "memory_mib": 176.89,
+      "sparse_outlier_extra_mib": 108.12,
+      "compression_ratio": "13.02x",
+      "k_residual_energy_before": 209951508.0,
+      "k_residual_energy_after": 143293095.5
+    },
+    "r192_4_plus_L_plus_S_sparse_outliers_5p0pct": {
+      "exact_12char_match": "40/48",
+      "exact_accuracy_pct": 83.33,
+      "char_level_match": "505/576",
+      "char_accuracy_pct": 87.67,
+      "memory_mib": 242.04,
+      "sparse_outlier_extra_mib": 173.26,
+      "compression_ratio": "9.52x",
+      "k_residual_energy_before": 209951508.0,
+      "k_residual_energy_after": 124362482.0
+    },
+    "r384_1_baseline_old_single_dict": {
+      "exact_12char_match": "43/48",
+      "exact_accuracy_pct": 89.58,
+      "char_level_match": "538/576",
+      "char_accuracy_pct": 93.4,
+      "memory_mib": 136.29,
+      "compression_ratio": "16.90x"
+    },
+    "r384_2_unit_variance_sigma_in_weights": {
+      "exact_12char_match": "43/48",
+      "exact_accuracy_pct": 89.58,
+      "char_level_match": "537/576",
+      "char_accuracy_pct": 93.23,
+      "memory_mib": 136.29,
+      "compression_ratio": "16.90x"
+    },
+    "r384_3_plus_query_weighted_svd": {
+      "exact_12char_match": "42/48",
+      "exact_accuracy_pct": 87.5,
+      "char_level_match": "525/576",
+      "char_accuracy_pct": 91.15,
+      "memory_mib": 136.29,
+      "compression_ratio": "16.90x"
+    },
+    "r384_4_plus_L_plus_S_sparse_outliers_0p0pct_sanity": {
+      "exact_12char_match": "43/48",
+      "exact_accuracy_pct": 89.58,
+      "char_level_match": "537/576",
+      "char_accuracy_pct": 93.23,
+      "memory_mib": 136.29,
+      "sparse_outlier_extra_mib": 0.0,
+      "compression_ratio": "16.90x",
+      "k_residual_energy_before": 129888872.75,
+      "k_residual_energy_after": 129888872.75
+    },
+    "r384_4_plus_L_plus_S_sparse_outliers_1p5pct": {
+      "exact_12char_match": "43/48",
+      "exact_accuracy_pct": 89.58,
+      "char_level_match": "537/576",
+      "char_accuracy_pct": 93.23,
+      "memory_mib": 194.38,
+      "sparse_outlier_extra_mib": 58.09,
+      "compression_ratio": "11.85x",
+      "k_residual_energy_before": 129888872.75,
+      "k_residual_energy_after": 103152133.75
+    },
+    "r384_4_plus_L_plus_S_sparse_outliers_3p0pct": {
+      "exact_12char_match": "44/48",
+      "exact_accuracy_pct": 91.67,
+      "char_level_match": "552/576",
+      "char_accuracy_pct": 95.83,
+      "memory_mib": 243.66,
+      "sparse_outlier_extra_mib": 107.37,
+      "compression_ratio": "9.46x",
+      "k_residual_energy_before": 129888872.75,
+      "k_residual_energy_after": 90969740.75
+    },
+    "r384_4_plus_L_plus_S_sparse_outliers_5p0pct": {
+      "exact_12char_match": "45/48",
+      "exact_accuracy_pct": 93.75,
+      "char_level_match": "550/576",
+      "char_accuracy_pct": 95.49,
+      "memory_mib": 308.65,
+      "sparse_outlier_extra_mib": 172.36,
+      "compression_ratio": "7.46x",
+      "k_residual_energy_before": 129888872.75,
+      "k_residual_energy_after": 79110851.62
+    }
+  }
+}

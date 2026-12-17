@@ -1,0 +1,70 @@
+{
+  "adapter_rank": 24,
+  "elapsed_seconds": 252.7,
+  "final_16_state": {
+    "accuracy": 0.9375,
+    "override_7_pass": "7/7",
+    "override_7_rate": 1.0,
+    "passed_ids": [
+      "EP_Q01",
+      "EP_Q02",
+      "EP_Q03",
+      "EP_Q04",
+      "EP_Q05",
+      "EP_Q06",
+      "EP_Q07",
+      "EP_Q08",
+      "EP_Q09",
+      "EP_Q10",
+      "EP_Q11",
+      "EP_Q12",
+      "EP_Q14",
+      "EP_Q15",
+      "EP_Q16"
+    ],
+    "router_horizon_accuracy": "14/16",
+    "static_9_pass": "8/9",
+    "total_pass": "15/16"
+  },
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "intermediate_day2_turn18_6_state": {
+    "accuracy": 1.0,
+    "passed_ids": [
+      "MID_D2_Q01",
+      "MID_D2_Q02",
+      "MID_D2_Q03",
+      "MID_D2_Q04",
+      "MID_D2_Q05",
+      "MID_D2_Q06"
+    ],
+    "router_horizon_accuracy": "6/6",
+    "total_pass": "6/6"
+  },
+  "kind": "STRUCTURAL_TEMPORAL_SLICED_LORA_REPORT",
+  "natural_day1_no_tag_7_state": {
+    "accuracy": 1.0,
+    "passed_ids": [
+      "NAT_D1_Q01",
+      "NAT_D1_Q02",
+      "NAT_D1_Q03",
+      "NAT_D1_Q04",
+      "NAT_D1_Q05",
+      "NAT_D1_Q06",
+      "NAT_D1_Q07"
+    ],
+    "router_horizon_accuracy": "7/7",
+    "total_pass": "7/7"
+  },
+  "overall_29_accuracy": 0.9655,
+  "overall_29_point_in_time_pass": "28/29",
+  "saved_bundle_sha256": "cbb939945e80faeac6c9fc47a42d18c2a8764c72d7752f6c8808190a71077f1d",
+  "slice_turn_positions": [
+    10,
+    18,
+    24
+  ]
+}

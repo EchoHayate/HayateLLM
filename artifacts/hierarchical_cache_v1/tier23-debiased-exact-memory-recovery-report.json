@@ -1,0 +1,214 @@
+{
+  "elapsed_seconds": 1208.14,
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "TIER2_LEGAL_AND_TIER3_LOCOMO_DEBIASED_EXACT_MEMORY_RECOVERY_REPORT",
+  "parallel_gpus_used": 2,
+  "ssh_wall_seconds": 1209.91,
+  "tier2_legal_compliance_n40": {
+    "arms": {
+      "1_full_bf16_kv_ceiling": {
+        "avg_prompt_tokens": 3810.4,
+        "compression_vs_bf16_kv": 1.0,
+        "eval_40_wall_seconds": 65.22,
+        "field_accuracy_200": 0.78,
+        "general_retention_8": "4/8",
+        "per_tenant_state_mib": 496.55,
+        "strict_pass_40": "29/40",
+        "strict_pass_rate": 0.725
+      },
+      "2_prev_published_r16_pure_ref": {
+        "compression_vs_bf16_kv": 15.22,
+        "eval_40_wall_seconds": 13.62,
+        "field_accuracy_200": 0.485,
+        "per_tenant_state_mib": 32.62,
+        "strict_pass_40": "11/40",
+        "strict_pass_rate": 0.275
+      },
+      "2b_prev_published_r16_micro_table_ref": {
+        "compression_vs_bf16_kv": 9.78,
+        "eval_40_wall_seconds": 14.43,
+        "field_accuracy_200": 0.555,
+        "per_tenant_state_mib": 50.77,
+        "strict_pass_40": "17/40",
+        "strict_pass_rate": 0.425
+      },
+      "3_balanced_dense_r24_pre_debias": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 10.15,
+        "eval_40_wall_seconds": 14.69,
+        "field_accuracy_200": 0.63,
+        "general_retention_8": "6/8",
+        "per_tenant_state_mib": 48.94,
+        "strict_pass_40": "20/40",
+        "strict_pass_rate": 0.5
+      },
+      "4_balanced_dense_r24_plus_offline_debias": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 10.15,
+        "eval_40_wall_seconds": 14.68,
+        "field_accuracy_200": 0.63,
+        "general_retention_8": "6/8",
+        "per_tenant_state_mib": 48.94,
+        "strict_pass_40": "20/40",
+        "strict_pass_rate": 0.5
+      },
+      "4b_debiased_r24_plus_old_75tok_table": {
+        "avg_prompt_tokens": 428.4,
+        "compression_vs_bf16_kv": 7.4,
+        "eval_40_wall_seconds": 14.91,
+        "field_accuracy_200": 0.435,
+        "general_retention_8": "6/8",
+        "per_tenant_state_mib": 67.08,
+        "strict_pass_40": "11/40",
+        "strict_pass_rate": 0.275
+      },
+      "5_route_a_pure_weights_debiased_orth_r40": {
+        "avg_prompt_tokens": 299.4,
+        "compression_vs_bf16_kv": 6.09,
+        "eval_40_wall_seconds": 14.72,
+        "field_accuracy_200": 0.585,
+        "general_retention_8": "5/8",
+        "per_tenant_state_mib": 81.56,
+        "strict_pass_40": "18/40",
+        "strict_pass_rate": 0.45
+      },
+      "6_route_b_cold_bolted_errata_conflict": {
+        "avg_prompt_tokens": 566.5,
+        "compression_vs_bf16_kv": 5.74,
+        "eval_40_wall_seconds": 16.03,
+        "field_accuracy_200": 0.45,
+        "general_retention_8": "6/8",
+        "per_tenant_state_mib": 86.49,
+        "strict_pass_40": "11/40",
+        "strict_pass_rate": 0.275
+      },
+      "7_route_b_cotrained_calibrated_hybrid_r16": {
+        "avg_prompt_tokens": 566.5,
+        "compression_vs_bf16_kv": 7.08,
+        "eval_40_wall_seconds": 16.44,
+        "field_accuracy_200": 0.675,
+        "general_retention_8": "6/8",
+        "per_tenant_state_mib": 70.16999999999999,
+        "strict_pass_40": "23/40",
+        "strict_pass_rate": 0.575
+      }
+    },
+    "blind_anti_leakage": {
+      "blind_audit_beta_grid": {
+        "0.0": "37/40",
+        "0.15": "35/40",
+        "0.3": "33/40",
+        "0.45": "33/40"
+      },
+      "blind_self_audit_mastered": 140,
+      "blind_self_audit_misses": 10,
+      "eval40_overlap_count": 0,
+      "route_a_max_cosine_overlap_with_primary": 0.0,
+      "route_b_auto_errata_preview": "ERRATA CHEATSHEET (140 words):\n\nLIABILITY CAP MATRIX:\nTIER_STRATEGIC: D0=5, D1=5, D2=3, D3=2\nTIER_CORE: D0=5, D1=3, D2=2, D3=1\nTIER_STD: D0=5, D1=3, D2=2, D3=1\n\nLEG-R01: cross_border != NONE & data_class=D0_BIO_PII & has_sec_assessment=false \u2192 CRITICAL, GC_BOARD_REJECT, 0\nLEG-R02",
+      "route_b_auto_errata_tokens": 267,
+      "selected_debias_beta": 0.0,
+      "verified_blind_probes_count": 150
+    }
+  },
+  "tier3_locomo_conv30_n81": {
+    "arms": {
+      "1_full_bf16_kv_ceiling_ref": {
+        "compression_vs_bf16_kv": 1.0,
+        "mean_token_f1": 0.3982,
+        "overall_81_judge_acc": 0.4444,
+        "overall_81_pass": "36/81",
+        "per_tenant_state_mib": 1629.0
+      },
+      "2_prev_light_self_study_r40_ref": {
+        "compression_vs_bf16_kv": 19.97,
+        "mean_token_f1": 0.1704,
+        "overall_81_judge_acc": 0.1728,
+        "overall_81_pass": "14/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "3_dense_atomic_r40_pre_debias": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.4773,
+          "single_hop": 0.3636,
+          "temporal": 0.2308
+        },
+        "compression_vs_bf16_kv": 19.97,
+        "eval_81_wall_seconds": 4.72,
+        "mean_token_f1": 0.3811,
+        "overall_81_judge_acc": 0.3827,
+        "overall_81_pass": "31/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "4_dense_atomic_r40_plus_offline_debias": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.4545,
+          "single_hop": 0.3636,
+          "temporal": 0.1154
+        },
+        "compression_vs_bf16_kv": 19.97,
+        "eval_81_wall_seconds": 3.99,
+        "mean_token_f1": 0.4164,
+        "overall_81_judge_acc": 0.3333,
+        "overall_81_pass": "27/81",
+        "per_tenant_state_mib": 81.56
+      },
+      "5_route_a_pure_weights_debiased_orth_r64": {
+        "avg_prompt_tokens": 58.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.4091,
+          "single_hop": 0.4545,
+          "temporal": 0.0769
+        },
+        "compression_vs_bf16_kv": 12.48,
+        "eval_81_wall_seconds": 3.25,
+        "mean_token_f1": 0.3665,
+        "overall_81_judge_acc": 0.3086,
+        "overall_81_pass": "25/81",
+        "per_tenant_state_mib": 130.5
+      },
+      "6_route_b_cold_bolted_errata_conflict": {
+        "avg_prompt_tokens": 266.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.4091,
+          "single_hop": 0.2727,
+          "temporal": 0.0769
+        },
+        "compression_vs_bf16_kv": 14.68,
+        "eval_81_wall_seconds": 5.0,
+        "mean_token_f1": 0.4021,
+        "overall_81_judge_acc": 0.284,
+        "overall_81_pass": "23/81",
+        "per_tenant_state_mib": 110.97
+      },
+      "7_route_b_cotrained_calibrated_hybrid_r32": {
+        "avg_prompt_tokens": 266.7,
+        "by_category_judge_acc": {
+          "multi_hop": 0.5227,
+          "single_hop": 0.4545,
+          "temporal": 0.2308
+        },
+        "compression_vs_bf16_kv": 17.21,
+        "eval_81_wall_seconds": 7.81,
+        "mean_token_f1": 0.283,
+        "overall_81_judge_acc": 0.4198,
+        "overall_81_pass": "34/81",
+        "per_tenant_state_mib": 94.66
+      }
+    },
+    "blind_anti_leakage": {
+      "blind_audit_beta_f1_grid": {
+        "0.0": 0.5292,
+        "0.15": 0.5439,
+        "0.3": 0.6524,
+        "0.45": 0.627
+      },
+      "dense_atomic_blind_qas_extracted": 237,
+      "errata_index_resident_kib": 169.15,
+      "selected_debias_beta": 0.3,
+      "self_audit_errata_kept_count": 80,
+      "self_audit_mastered_dropped_count": 157
+    }
+  }
+}

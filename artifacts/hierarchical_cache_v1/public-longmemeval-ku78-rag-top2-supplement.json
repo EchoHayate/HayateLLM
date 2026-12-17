@@ -1,0 +1,33 @@
+{
+  "elapsed_seconds": 309.84,
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "kind": "LONGMEMEVAL_KU78_RAG_TOP2_TIMESTAMPED_SUPPLEMENT",
+  "models": {
+    "Meta-Llama-3.1-8B-Instruct": {
+      "avg_rag_top2_prompt_tokens": 983.7,
+      "combined_148_acc": 0.4257,
+      "combined_148_pass": "63/148",
+      "initial_s1_70_acc": 0.3857,
+      "initial_s1_70_pass": "27/70",
+      "initial_s1_70_token_f1": 0.331,
+      "latest_78_acc": 0.4615,
+      "latest_78_pass": "36/78",
+      "latest_78_token_f1": 0.3284
+    },
+    "Qwen3-8B": {
+      "avg_rag_top2_prompt_tokens": 951.9,
+      "combined_148_acc": 0.3986,
+      "combined_148_pass": "59/148",
+      "initial_s1_70_acc": 0.2571,
+      "initial_s1_70_pass": "18/70",
+      "initial_s1_70_token_f1": 0.1834,
+      "latest_78_acc": 0.5256,
+      "latest_78_pass": "41/78",
+      "latest_78_token_f1": 0.4232
+    }
+  }
+}

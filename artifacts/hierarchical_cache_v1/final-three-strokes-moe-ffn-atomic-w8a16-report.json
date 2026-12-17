@@ -1,0 +1,168 @@
+{
+  "elapsed_seconds": 3540.47,
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "FINAL_THREE_STROKES_MOE_FFN_BYPASS_ATOMIC_TABLES_AND_W8A16_REPORT",
+  "parallel_gpus_used": 7,
+  "ssh_wall_seconds": 3542.15,
+  "stroke1_qwen3_30b_a3b_moe_shared_swiglu_ffn_bypass": {
+    "bge_large_top2_moe_ref": {
+      "combined_acc": 0.55,
+      "init_s1_acc": 0.65,
+      "init_s1_pass": "13/20",
+      "latest_20_acc": 0.45,
+      "latest_20_pass": "9/20"
+    },
+    "full_kv_moe_ref": {
+      "combined_acc": 0.65,
+      "init_s1_acc": 0.5,
+      "init_s1_pass": "10/20",
+      "latest_20_acc": 0.8,
+      "latest_20_pass": "16/20"
+    },
+    "hitep_shared_swiglu_ffn_bypass_moe": {
+      "combined_acc": 0.375,
+      "combined_pass": "15/40",
+      "init_s1_acc": 0.35,
+      "init_s1_pass": "7/20",
+      "latest_20_acc": 0.4,
+      "latest_20_pass": "8/20"
+    },
+    "prev_attn_only_moe_ref": {
+      "combined_acc": 0.25,
+      "init_s1_acc": 0.35,
+      "init_s1_pass": "7/20",
+      "latest_20_acc": 0.15,
+      "latest_20_pass": "3/20"
+    },
+    "prev_decay_lora_moe_ref": {
+      "combined_acc": 0.3,
+      "init_s1_acc": 0.35,
+      "init_s1_pass": "7/20",
+      "latest_20_acc": 0.25,
+      "latest_20_pass": "5/20"
+    },
+    "routed_experts_frozen": "6,144 / 6,144 (100% frozen)",
+    "total_2slice_adapter_mib": 43.5
+  },
+  "stroke2_atomic_block_table_keeper": {
+    "legal_compliance_n40_3seeds": {
+      "atomic_keep_ratio": 0.17,
+      "atomic_plus_lora_3seed_mean_field_acc": 0.53,
+      "atomic_plus_lora_3seed_mean_rate": 0.3917,
+      "atomic_plus_lora_3seed_std_rate": 0.1258,
+      "atomic_retained_tokens": 262,
+      "bare_plus_atomic_no_lora_mean_rate": 0.0,
+      "per_seed": [
+        {
+          "atomic_blocks_plus_7mod_lora": {
+            "compression_vs_full_kv": 4.06,
+            "eval_wall_seconds": 20.89,
+            "field_accuracy": 0.44,
+            "per_tenant_state_mib": 121.64,
+            "strict_pass": "11/40",
+            "strict_pass_rate": 0.275
+          },
+          "atomic_keep_ratio": 0.17,
+          "atomic_retained_preview": "ENTERPRISE PROCUREMENT & DATA CROSS-BORDER POLICY (LEGAL-SOP-2026-V3)\nEffective Scope: Commercial Vendor Agreements, SaaS Subscriptions & Data Addenda\n\nSECTION 1. MINIMUM LIABILITY CAP MULTIPLIER MATRIX (`min_cap_x`)\nFor every vendor agreement, first determine the mandatory minimum limitation-of-liability\ncap (`min_cap_x`, expressed as an integer multiple of",
+          "atomic_retained_tokens": 262,
+          "bare_plus_atomic_blocks_no_lora": {
+            "compression_vs_full_kv": 12.86,
+            "eval_wall_seconds": 10.84,
+            "field_accuracy": 0.35,
+            "per_tenant_state_mib": 38.39,
+            "strict_pass": "0/40",
+            "strict_pass_rate": 0.0
+          },
+          "domain": "legal_compliance",
+          "seed": 42
+        },
+        {
+          "atomic_blocks_plus_7mod_lora": {
+            "compression_vs_full_kv": 4.06,
+            "eval_wall_seconds": 20.89,
+            "field_accuracy": 0.515,
+            "per_tenant_state_mib": 121.64,
+            "strict_pass": "15/40",
+            "strict_pass_rate": 0.375
+          },
+          "atomic_keep_ratio": 0.17,
+          "atomic_retained_preview": "ENTERPRISE PROCUREMENT & DATA CROSS-BORDER POLICY (LEGAL-SOP-2026-V3)\nEffective Scope: Commercial Vendor Agreements, SaaS Subscriptions & Data Addenda\n\nSECTION 1. MINIMUM LIABILITY CAP MULTIPLIER MATRIX (`min_cap_x`)\nFor every vendor agreement, first determine the mandatory minimum limitation-of-liability\ncap (`min_cap_x`, expressed as an integer multiple of",
+          "atomic_retained_tokens": 262,
+          "bare_plus_atomic_blocks_no_lora": {
+            "compression_vs_full_kv": 12.86,
+            "eval_wall_seconds": 11.03,
+            "field_accuracy": 0.35,
+            "per_tenant_state_mib": 38.39,
+            "strict_pass": "0/40",
+            "strict_pass_rate": 0.0
+          },
+          "domain": "legal_compliance",
+          "seed": 137
+        },
+        {
+          "atomic_blocks_plus_7mod_lora": {
+            "compression_vs_full_kv": 4.06,
+            "eval_wall_seconds": 21.56,
+            "field_accuracy": 0.635,
+            "per_tenant_state_mib": 121.64,
+            "strict_pass": "21/40",
+            "strict_pass_rate": 0.525
+          },
+          "atomic_keep_ratio": 0.17,
+          "atomic_retained_preview": "ENTERPRISE PROCUREMENT & DATA CROSS-BORDER POLICY (LEGAL-SOP-2026-V3)\nEffective Scope: Commercial Vendor Agreements, SaaS Subscriptions & Data Addenda\n\nSECTION 1. MINIMUM LIABILITY CAP MULTIPLIER MATRIX (`min_cap_x`)\nFor every vendor agreement, first determine the mandatory minimum limitation-of-liability\ncap (`min_cap_x`, expressed as an integer multiple of",
+          "atomic_retained_tokens": 262,
+          "bare_plus_atomic_blocks_no_lora": {
+            "compression_vs_full_kv": 12.86,
+            "eval_wall_seconds": 10.83,
+            "field_accuracy": 0.35,
+            "per_tenant_state_mib": 38.39,
+            "strict_pass": "0/40",
+            "strict_pass_rate": 0.0
+          },
+          "domain": "legal_compliance",
+          "seed": 2026
+        }
+      ]
+    },
+    "med_triage_n16": {
+      "atomic_blocks_plus_7mod_lora": {
+        "compression_vs_full_kv": 4.39,
+        "eval_wall_seconds": 12.37,
+        "field_accuracy": 0.4875,
+        "per_tenant_state_mib": 140.06,
+        "strict_pass": "5/16",
+        "strict_pass_rate": 0.3125
+      },
+      "atomic_keep_ratio": 0.1771,
+      "atomic_retained_preview": "INSTITUTIONAL CLINICAL PHARMACY & RENAL TRIAGE PROTOCOL (MED-SOP-2026-V4)\nEffective Scope: Inpatient Antimicrobial & Anticoagulant Order Verification\n\n  Regimen Code    | R1_NORMAL | R2_MILD | R3_MOD | R4_SEVERE | Clinical Notes\n  ----------------|-----------|---------|--------|-----------|--------------------------\n  CEFEPIME_IV     |  2000 mg  | 1000 mg | ",
+      "atomic_retained_tokens": 394,
+      "bare_plus_atomic_blocks_no_lora": {
+        "compression_vs_full_kv": 10.82,
+        "eval_wall_seconds": 6.12,
+        "field_accuracy": 0.3625,
+        "per_tenant_state_mib": 56.81,
+        "strict_pass": "0/16",
+        "strict_pass_rate": 0.0
+      },
+      "domain": "med_triage",
+      "seed": 42
+    }
+  },
+  "stroke3_w8a16_quantized_base_zero_retrain": {
+    "base_linear_weights_bf16_gib": 12.94,
+    "base_linear_weights_w8a16_gib": 6.47,
+    "bbh_n120": {
+      "bf16_base_plus_lora": "82/120 (0.6833)",
+      "decision_agreement_120": "116/120 (0.9667)",
+      "w8a16_base_plus_zero_retrain_lora": "80/120 (0.6667)"
+    },
+    "longmemeval_dual_horizon": {
+      "bf16_base_combined_acc": 0.2188,
+      "bf16_base_combined_pass": "7/32",
+      "total_probes": 32,
+      "w8a16_base_zero_retrain_combined_acc": 0.2188,
+      "w8a16_base_zero_retrain_combined_pass": "7/32"
+    },
+    "zero_retrain_protocol": "Adapters trained strictly on BF16 base, evaluated directly on per-channel W8A16 quantized base with ZERO retraining"
+  }
+}

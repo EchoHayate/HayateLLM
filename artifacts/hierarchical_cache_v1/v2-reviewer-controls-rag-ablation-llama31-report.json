@@ -1,0 +1,276 @@
+{
+  "kind": "V2_REVIEWER_CONTROLS_EQUAL_MEM_SNAPKV20_BGE_RAG_ABLATION_AND_LLAMA31_REPORT",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "wall_clock_5gpu_parallel_seconds": 2752.77,
+  "longbench_350q_macro_f1_summary": {
+    "Qwen3_8B": {
+      "bare_0shot": 14.3,
+      "snapkv_10pct": 22.46,
+      "snapkv_20pct_larger_mem": 29.41,
+      "bge_large_en_v15_top4_rag": 45.73,
+      "ablation_1_uncentered_xkv_single_dict": 48.35,
+      "ablation_2_centered_single_dict": 48.69,
+      "ablation_3_dual_elastic_true_int8": 48.67,
+      "full_bf16_kv": 50.77
+    },
+    "Meta_Llama_3_1_8B_Instruct": {
+      "bare_0shot": 12.3,
+      "snapkv_20pct_larger_mem": 29.25,
+      "bge_large_en_v15_top4_rag": 45.77,
+      "ablation_1_uncentered_xkv_single_dict": 50.11,
+      "ablation_2_centered_single_dict": 50.05,
+      "ablation_3_dual_elastic_true_int8": 50.09,
+      "full_bf16_kv": 50.33
+    }
+  },
+  "qwen3_8b_longbench_controls": {
+    "multifieldqa_en_150": {
+      "model": "Qwen3-8B",
+      "subset": "multifieldqa_en",
+      "total_questions": 150,
+      "unique_documents": 112,
+      "mean_full_kv_mib": 1045.29,
+      "arms": {
+        "snapkv_20pct_larger_mem": {
+          "official_f1_pct": 30.22,
+          "ge4k_f1_pct": 30.32,
+          "ge8k_f1_pct": 32.05,
+          "mean_state_mib": 209.06
+        },
+        "bge_large_en_v15_top4_rag": {
+          "official_f1_pct": 53.08,
+          "ge4k_f1_pct": 51.52,
+          "ge8k_f1_pct": 51.19,
+          "mean_retrieved_tokens": 1777.1,
+          "mean_active_kv_mib": 249.91
+        },
+        "ablation_1_uncentered_xkv_single_dict": {
+          "official_f1_pct": 50.75,
+          "ge4k_f1_pct": 48.8,
+          "ge8k_f1_pct": 46.57,
+          "mean_state_mib": 124.04
+        },
+        "ablation_2_centered_single_dict": {
+          "official_f1_pct": 52.05,
+          "ge4k_f1_pct": 50.26,
+          "ge8k_f1_pct": 48.46,
+          "mean_state_mib": 124.04
+        }
+      }
+    },
+    "qasper_200": {
+      "model": "Qwen3-8B",
+      "subset": "qasper",
+      "total_questions": 200,
+      "unique_documents": 148,
+      "mean_full_kv_mib": 738.85,
+      "arms": {
+        "snapkv_20pct_larger_mem": {
+          "official_f1_pct": 28.61,
+          "ge4k_f1_pct": 29.66,
+          "ge8k_f1_pct": 19.72,
+          "mean_state_mib": 147.77
+        },
+        "bge_large_en_v15_top4_rag": {
+          "official_f1_pct": 38.39,
+          "ge4k_f1_pct": 36.39,
+          "ge8k_f1_pct": 25.3,
+          "mean_retrieved_tokens": 1605.6,
+          "mean_active_kv_mib": 225.79
+        },
+        "ablation_1_uncentered_xkv_single_dict": {
+          "official_f1_pct": 45.95,
+          "ge4k_f1_pct": 47.59,
+          "ge8k_f1_pct": 42.6,
+          "mean_state_mib": 98.41
+        },
+        "ablation_2_centered_single_dict": {
+          "official_f1_pct": 45.33,
+          "ge4k_f1_pct": 46.47,
+          "ge8k_f1_pct": 43.17,
+          "mean_state_mib": 98.41
+        }
+      }
+    }
+  },
+  "llama31_8b_longbench_full_350": {
+    "multifieldqa_en_150": {
+      "model": "Meta-Llama-3.1-8B-Instruct",
+      "subset": "multifieldqa_en",
+      "total_questions": 150,
+      "unique_documents": 112,
+      "mean_full_kv_mib": 903.42,
+      "arms": {
+        "snapkv_20pct_larger_mem": {
+          "official_f1_pct": 28.85,
+          "ge4k_f1_pct": 28.44,
+          "ge8k_f1_pct": 26.58,
+          "mean_state_mib": 180.68
+        },
+        "bge_large_en_v15_top4_rag": {
+          "official_f1_pct": 52.13,
+          "ge4k_f1_pct": 49.58,
+          "ge8k_f1_pct": 49.98,
+          "mean_retrieved_tokens": 1741.2,
+          "mean_active_kv_mib": 217.65
+        },
+        "ablation_1_uncentered_xkv_single_dict": {
+          "official_f1_pct": 56.15,
+          "ge4k_f1_pct": 54.66,
+          "ge8k_f1_pct": 57.61,
+          "mean_state_mib": 145.99
+        },
+        "ablation_2_centered_single_dict": {
+          "official_f1_pct": 55.6,
+          "ge4k_f1_pct": 53.9,
+          "ge8k_f1_pct": 55.93,
+          "mean_state_mib": 145.99
+        },
+        "bare_0shot": {
+          "official_f1_pct": 13.72,
+          "ge4k_f1_pct": 13.06,
+          "ge8k_f1_pct": 14.35,
+          "mean_state_mib": 0.0
+        },
+        "ablation_3_dual_elastic_true_int8": {
+          "official_f1_pct": 55.7,
+          "ge4k_f1_pct": 54.03,
+          "ge8k_f1_pct": 56.24,
+          "mean_state_mib": 185.18,
+          "memory_saved_pct_vs_full_kv": 79.5,
+          "mean_compile_sec_per_doc": 6.24
+        },
+        "full_bf16_kv": {
+          "official_f1_pct": 56.41,
+          "ge4k_f1_pct": 54.17,
+          "ge8k_f1_pct": 54.78,
+          "mean_state_mib": 903.42
+        }
+      }
+    },
+    "qasper_200": {
+      "model": "Meta-Llama-3.1-8B-Instruct",
+      "subset": "qasper",
+      "total_questions": 200,
+      "unique_documents": 148,
+      "mean_full_kv_mib": 646.58,
+      "arms": {
+        "snapkv_20pct_larger_mem": {
+          "official_f1_pct": 29.64,
+          "ge4k_f1_pct": 31.66,
+          "ge8k_f1_pct": 23.05,
+          "mean_state_mib": 129.32
+        },
+        "bge_large_en_v15_top4_rag": {
+          "official_f1_pct": 39.4,
+          "ge4k_f1_pct": 36.89,
+          "ge8k_f1_pct": 31.44,
+          "mean_retrieved_tokens": 1597.2,
+          "mean_active_kv_mib": 199.65
+        },
+        "ablation_1_uncentered_xkv_single_dict": {
+          "official_f1_pct": 44.08,
+          "ge4k_f1_pct": 44.86,
+          "ge8k_f1_pct": 48.08,
+          "mean_state_mib": 113.76
+        },
+        "ablation_2_centered_single_dict": {
+          "official_f1_pct": 44.51,
+          "ge4k_f1_pct": 45.25,
+          "ge8k_f1_pct": 48.08,
+          "mean_state_mib": 113.76
+        },
+        "bare_0shot": {
+          "official_f1_pct": 10.89,
+          "ge4k_f1_pct": 9.42,
+          "ge8k_f1_pct": 9.3,
+          "mean_state_mib": 0.0
+        },
+        "ablation_3_dual_elastic_true_int8": {
+          "official_f1_pct": 44.49,
+          "ge4k_f1_pct": 45.22,
+          "ge8k_f1_pct": 47.75,
+          "mean_state_mib": 136.08,
+          "memory_saved_pct_vs_full_kv": 79.0,
+          "mean_compile_sec_per_doc": 4.6
+        },
+        "full_bf16_kv": {
+          "official_f1_pct": 44.26,
+          "ge4k_f1_pct": 44.61,
+          "ge8k_f1_pct": 46.84,
+          "mean_state_mib": 646.58
+        }
+      }
+    }
+  },
+  "llama31_8b_locomo_10slice_streaming_81": {
+    "model": "Meta-Llama-3.1-8B-Instruct (Zero QK-Norm, Scaled Llama-3 RoPE)",
+    "benchmark": "ACL_2024_LoCoMo_conv30_10slice_streaming_81questions",
+    "total_prefix_tokens": 11509,
+    "full_kv_bf16_mib": 1438.62,
+    "arms": {
+      "bare_0shot": {
+        "overall_81_pass": "8/81",
+        "overall_81_judge_acc": 0.0988,
+        "mean_token_f1": 0.0745,
+        "state_mib": 0.0
+      },
+      "snapkv_20pct_larger_mem": {
+        "overall_81_pass": "19/81",
+        "overall_81_judge_acc": 0.2346,
+        "mean_token_f1": 0.2098,
+        "state_mib": 287.73,
+        "mcnemar_vs_full_kv": {
+          "a_only": 5,
+          "b_only": 25,
+          "two_sided_p": 0.00032491423189640045
+        },
+        "memory_saved_pct_vs_full_kv": 80.0
+      },
+      "ablation_1_uncentered_xkv_single_r256": {
+        "overall_81_pass": "33/81",
+        "overall_81_judge_acc": 0.4074,
+        "mean_token_f1": 0.3096,
+        "state_mib": 107.24,
+        "mcnemar_vs_full_kv": {
+          "a_only": 5,
+          "b_only": 11,
+          "two_sided_p": 0.210113525390625
+        },
+        "memory_saved_pct_vs_full_kv": 92.5
+      },
+      "ablation_2_centered_single_r256": {
+        "overall_81_pass": "34/81",
+        "overall_81_judge_acc": 0.4198,
+        "mean_token_f1": 0.3145,
+        "state_mib": 107.24,
+        "mcnemar_vs_full_kv": {
+          "a_only": 6,
+          "b_only": 11,
+          "two_sided_p": 0.332305908203125
+        },
+        "memory_saved_pct_vs_full_kv": 92.5
+      },
+      "ablation_3_dual_elastic_10slice_streaming_r256": {
+        "overall_81_pass": "40/81",
+        "overall_81_judge_acc": 0.4938,
+        "mean_token_f1": 0.3858,
+        "state_mib": 252.72,
+        "eval_81_seconds": 13.35,
+        "mean_delta_slice_append_seconds": 1.624,
+        "mcnemar_vs_full_kv": {
+          "a_only": 7,
+          "b_only": 6,
+          "two_sided_p": 1.0
+        },
+        "memory_saved_pct_vs_full_kv": 82.4
+      },
+      "full_bf16_kv": {
+        "overall_81_pass": "39/81",
+        "overall_81_judge_acc": 0.4815,
+        "mean_token_f1": 0.3746,
+        "state_mib": 1438.62
+      }
+    }
+  }
+}

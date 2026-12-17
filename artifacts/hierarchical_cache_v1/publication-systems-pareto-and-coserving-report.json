@@ -1,0 +1,113 @@
+{
+  "elapsed_seconds": 537.45,
+  "experiment_s1_locomo_81q_3d_pareto": {
+    "amortization_breakeven_queries": {
+      "distill_gpu_seconds": 116.343,
+      "n_star_vs_dense_rag": 388.5,
+      "n_star_vs_full_resident_kv": 134.8,
+      "n_star_vs_lmcache_kv_offload": 288.4
+    },
+    "avg_full_context_tokens": 11609.7,
+    "avg_short_lora_tokens": 58.7,
+    "systems": {
+      "1_full_resident_kv": {
+        "containment_acc": 0.2963,
+        "gen_tok_per_sec": 17.24,
+        "median_wave_ms": 2320.56,
+        "p99_wave_ms": 46197.62,
+        "per_tenant_state_mib": 1632.61,
+        "req_per_sec": 0.79,
+        "token_f1": 0.4014,
+        "total_wall_seconds": 102.772
+      },
+      "2_lmcache_pinned_dram_kv_offload": {
+        "containment_acc": 0.2963,
+        "gen_tok_per_sec": 26.96,
+        "median_wave_ms": 2233.44,
+        "p99_wave_ms": 6548.75,
+        "per_tenant_state_mib": 1632.61,
+        "req_per_sec": 1.23,
+        "token_f1": 0.4014,
+        "total_wall_seconds": 65.733
+      },
+      "3_dense_vector_rag_top2": {
+        "avg_prompt_tokens": 414.9,
+        "containment_acc": 0.2346,
+        "gen_tok_per_sec": 30.5,
+        "median_wave_ms": 1930.46,
+        "p99_wave_ms": 3865.38,
+        "req_per_sec": 1.42,
+        "retrieval_index_overhead_s": 0.142,
+        "token_f1": 0.3032,
+        "total_wall_seconds": 57.114
+      },
+      "4_ours_l2_to_l0_swap_elastic_r40": {
+        "containment_acc": 0.0988,
+        "gen_tok_per_sec": 29.71,
+        "median_wave_ms": 1047.97,
+        "p99_wave_ms": 2963.68,
+        "per_tenant_state_mib": 81.56,
+        "req_per_sec": 2.45,
+        "token_f1": 0.1661,
+        "total_wall_seconds": 33.053
+      },
+      "5_ours_l0_resident_elastic_r40": {
+        "containment_acc": 0.0988,
+        "gen_tok_per_sec": 29.89,
+        "median_wave_ms": 1012.97,
+        "p99_wave_ms": 2622.6,
+        "per_tenant_state_mib": 81.56,
+        "req_per_sec": 2.47,
+        "token_f1": 0.1661,
+        "total_wall_seconds": 32.857
+      }
+    }
+  },
+  "experiment_s2_same_gpu_160req_coserving_trace": {
+    "long_prefix_tokens": 3459.2,
+    "max_tail_stall_reduction_vs_blocking": 1.927,
+    "net_speedup_coserving_vs_pure_l1": 0.861,
+    "policies": {
+      "1_pure_l1_paged_kv": {
+        "distill_compute_ms": 0.0,
+        "l0_requests_served": 0,
+        "l1_requests_served": 160,
+        "max_stall_wave_latency_ms": 4806.1,
+        "median_wave_latency_ms": 2075.1,
+        "net_req_per_sec": 3.27,
+        "net_wall_seconds_including_distill": 48.885,
+        "p99_wave_latency_ms": 4806.1,
+        "promoted_at_wave": null
+      },
+      "2_stop_the_world_blocking_distill": {
+        "distill_compute_ms": 5407.07,
+        "l0_requests_served": 152,
+        "l1_requests_served": 8,
+        "max_stall_wave_latency_ms": 10198.44,
+        "median_wave_latency_ms": 1926.99,
+        "net_req_per_sec": 3.23,
+        "net_wall_seconds_including_distill": 49.599,
+        "p99_wave_latency_ms": 10198.44,
+        "promoted_at_wave": 1
+      },
+      "3_ours_slack_bounded_l1_to_l0_coserving": {
+        "distill_compute_ms": 4488.95,
+        "l0_requests_served": 48,
+        "l1_requests_served": 112,
+        "max_stall_wave_latency_ms": 5291.23,
+        "median_wave_latency_ms": 2421.26,
+        "net_req_per_sec": 2.82,
+        "net_wall_seconds_including_distill": 56.781,
+        "p99_wave_latency_ms": 5291.23,
+        "promoted_at_wave": 14
+      }
+    },
+    "total_requests": 160
+  },
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "kind": "PUBLICATION_SYSTEMS_PARETO_AND_COSERVING_REPORT"
+}

@@ -1,0 +1,29 @@
+{
+  "avg_full_context_tokens": 11609.7,
+  "elapsed_seconds": 271.99,
+  "gpu_summary": {
+    "free_mib": 81023,
+    "name": "NVIDIA A100 80GB PCIe",
+    "used_mib": 27
+  },
+  "kind": "OFFICIAL_VLLM_MULTITENANT_PARETO_BASELINE_REPORT",
+  "official_vllm_apc_plus_lmcache_pinned_swap": {
+    "gen_tok_per_sec": 113.75,
+    "median_wave_ms": 614.4,
+    "p99_wave_ms": 817.36,
+    "per_tenant_state_mib": 1632.61,
+    "req_per_sec": 5.0,
+    "token_f1": 0.3993,
+    "total_wall_seconds": 16.202
+  },
+  "official_vllm_cold_multitenant_no_apc": {
+    "gen_tok_per_sec": 19.59,
+    "median_wave_ms": 3520.01,
+    "p99_wave_ms": 3619.54,
+    "per_tenant_state_mib": 1632.61,
+    "req_per_sec": 0.86,
+    "token_f1": 0.4058,
+    "total_wall_seconds": 94.49
+  },
+  "vllm_version": "0.11.2"
+}

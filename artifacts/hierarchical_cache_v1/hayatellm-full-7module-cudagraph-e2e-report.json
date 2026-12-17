@@ -1,0 +1,11 @@
+{
+  "all_exact_parity": true,
+  "elapsed_seconds": 143.1,
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "HAYATELLM_FULL_7MODULE_HETEROGENEOUS_CUDAGRAPH_E2E_REPORT",
+  "mixed_vs_solo_cudagraph_exact_matches": "5/5",
+  "slot1_3mod_resident_mib": 32.62,
+  "slot2_7mod_distinct_from_base_slot0": true,
+  "slot2_7mod_resident_mib": 83.25,
+  "ssh_wall_seconds": 156.73
+}

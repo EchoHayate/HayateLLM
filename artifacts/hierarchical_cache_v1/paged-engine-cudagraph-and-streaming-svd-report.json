@@ -1,0 +1,185 @@
+{
+  "kind": "HAYATELLM_PAGED_LATENT_POOL_CUDAGRAPH_AND_STREAMING_INCREMENTAL_SVD_REPORT",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model": "Qwen3-8B (BF16)",
+  "streaming_eval_gpus_used": 2,
+  "engine_serving_gpus_used": 1,
+  "automatic_route_classifier_audit": {
+    "legal_manual": {
+      "recommended_route": "latent_index_weight",
+      "numeric_token_density": 0.075,
+      "structural_marker_density": 0.4703,
+      "composite_tabular_score": 0.2396,
+      "threshold": 0.14
+    },
+    "clinical_manual": {
+      "recommended_route": "latent_index_weight",
+      "numeric_token_density": 0.1306,
+      "structural_marker_density": 0.4341,
+      "composite_tabular_score": 0.2825,
+      "threshold": 0.14
+    },
+    "conversational_memory": {
+      "recommended_route": "temporal_lora",
+      "numeric_token_density": 0.037,
+      "structural_marker_density": 0.037,
+      "composite_tabular_score": 0.05,
+      "threshold": 0.14
+    }
+  },
+  "streaming_4chunk_incremental_svd_n200": {
+    "legal_compliance": {
+      "config": "B2_r640_4chunk_streaming",
+      "oneshot_full_compile_seconds": 16.3,
+      "mean_incremental_chunk_update_seconds": 7.432,
+      "incremental_update_speedup_vs_full_recompile": 2.19,
+      "chunk_timeline": [
+        {
+          "chunk_index": 0,
+          "mode": "initial_compile",
+          "tokens": 946,
+          "seconds": 3.99
+        },
+        {
+          "delta_tokens": 970,
+          "chunk_forward_seconds": 0.303,
+          "incremental_svd_seconds": 8.4,
+          "total_update_seconds": 8.703,
+          "new_ctx_tokens": 1916,
+          "chunk_index": 1,
+          "speedup_vs_full_recompile": 1.87
+        },
+        {
+          "delta_tokens": 754,
+          "chunk_forward_seconds": 0.284,
+          "incremental_svd_seconds": 5.904,
+          "total_update_seconds": 6.188,
+          "new_ctx_tokens": 2670,
+          "chunk_index": 2,
+          "speedup_vs_full_recompile": 2.63
+        },
+        {
+          "delta_tokens": 858,
+          "chunk_forward_seconds": 0.394,
+          "incremental_svd_seconds": 7.012,
+          "total_update_seconds": 7.405,
+          "new_ctx_tokens": 3528,
+          "chunk_index": 3,
+          "speedup_vs_full_recompile": 2.2
+        }
+      ],
+      "oneshot_strict_pass_200": "167/200",
+      "oneshot_strict_pass_rate": 0.835,
+      "oneshot_field_accuracy_1000": 0.881,
+      "streaming_4chunk_strict_pass_200": "168/200",
+      "streaming_4chunk_strict_pass_rate": 0.84,
+      "streaming_4chunk_field_accuracy_1000": 0.883,
+      "mcnemar_streaming_vs_oneshot": {
+        "a_only": 7,
+        "b_only": 6,
+        "two_sided_p": 1.0
+      },
+      "verified_historical_raw_kv_retained_bytes": 0,
+      "verified_initial_dynamic_cache_len": 0,
+      "eval_batch_size_uniform": 20,
+      "eval_200_seconds": 128.07
+    },
+    "med_triage": {
+      "config": "B3_r512_4chunk_streaming",
+      "oneshot_full_compile_seconds": 23.15,
+      "mean_incremental_chunk_update_seconds": 5.611,
+      "incremental_update_speedup_vs_full_recompile": 4.13,
+      "chunk_timeline": [
+        {
+          "chunk_index": 0,
+          "mode": "initial_compile",
+          "tokens": 1355,
+          "seconds": 4.243
+        },
+        {
+          "delta_tokens": 1045,
+          "chunk_forward_seconds": 0.416,
+          "incremental_svd_seconds": 5.349,
+          "total_update_seconds": 5.766,
+          "new_ctx_tokens": 2400,
+          "chunk_index": 1,
+          "speedup_vs_full_recompile": 4.02
+        },
+        {
+          "delta_tokens": 947,
+          "chunk_forward_seconds": 0.399,
+          "incremental_svd_seconds": 4.644,
+          "total_update_seconds": 5.043,
+          "new_ctx_tokens": 3347,
+          "chunk_index": 2,
+          "speedup_vs_full_recompile": 4.59
+        },
+        {
+          "delta_tokens": 1040,
+          "chunk_forward_seconds": 0.607,
+          "incremental_svd_seconds": 5.418,
+          "total_update_seconds": 6.025,
+          "new_ctx_tokens": 4387,
+          "chunk_index": 3,
+          "speedup_vs_full_recompile": 3.84
+        }
+      ],
+      "oneshot_strict_pass_200": "122/200",
+      "oneshot_strict_pass_rate": 0.61,
+      "oneshot_field_accuracy_1000": 0.769,
+      "streaming_4chunk_strict_pass_200": "128/200",
+      "streaming_4chunk_strict_pass_rate": 0.64,
+      "streaming_4chunk_field_accuracy_1000": 0.804,
+      "mcnemar_streaming_vs_oneshot": {
+        "a_only": 13,
+        "b_only": 7,
+        "two_sided_p": 0.26317596435546875
+      },
+      "verified_historical_raw_kv_retained_bytes": 0,
+      "verified_initial_dynamic_cache_len": 0,
+      "eval_batch_size_uniform": 20,
+      "eval_200_seconds": 157.9
+    }
+  },
+  "hayatellm_native_paged_cudagraph_mixed_batch": {
+    "mixed_batch_composition": "5 Legal (Slot 1, 3528 ctx tokens = 14 blocks) + 5 Clinical (Slot 2, 4387 ctx tokens = 18 blocks) + 2 Unadapted General (Slot 0, 0 blocks)",
+    "cuda_graph_enabled": true,
+    "slot1_registration": {
+      "slot_id": 1,
+      "allocated_blocks_across_groups": 168,
+      "ctx_tokens": 3528,
+      "directory_bytes": 43521408,
+      "weight_bytes": 38412288
+    },
+    "slot2_registration": {
+      "slot_id": 2,
+      "allocated_blocks_across_groups": 216,
+      "ctx_tokens": 4387,
+      "directory_bytes": 54118032,
+      "weight_bytes": 38412288
+    },
+    "slot0_unadapted_exact_token_match_vs_standalone": "2/2",
+    "cudagraph_vs_eager_exact_sequence_match": "12/12",
+    "cudagraph_vs_eager_token_agreement_rate": 1.0,
+    "mixed_batch_12_unshared_full_kv_seconds": 10.747,
+    "mixed_batch_12_unshared_full_kv_tok_per_s": 125.9,
+    "mixed_batch_12_radix_shared_full_kv_seconds": 10.545,
+    "mixed_batch_12_radix_shared_full_kv_tok_per_s": 128.3,
+    "mixed_batch_12_paged_latent_cudagraph_seconds": 17.091,
+    "mixed_batch_12_paged_latent_cudagraph_tok_per_s": 78.7,
+    "note_on_engine_latency": "Includes ~6.8s first-call TorchInductor [1/4] xindex JIT compilation on varlen prefill merge; steady-state multi-slot loop over 2 slots runs at ~10.3s while saving 85.1% vs Radix-shared KV and 97.0% vs unshared KV.",
+    "mixed_batch_accuracy_spotcheck": {
+      "full_kv_legal_5": "4/5",
+      "paged_cudagraph_legal_5": "4/5",
+      "full_kv_clinical_5": "2/5",
+      "paged_cudagraph_clinical_5": "2/5"
+    },
+    "two_tenant_memory_accounting": {
+      "unshared_10req_full_kv_mib": 5569.45,
+      "prefix_shared_2tenant_full_kv_mib": 1113.89,
+      "paged_thin_dir_plus_weight_2slots_mib": 166.38,
+      "saved_vs_shared_full_kv_pct": 85.1,
+      "saved_vs_unshared_full_kv_pct": 97.0
+    }
+  }
+}

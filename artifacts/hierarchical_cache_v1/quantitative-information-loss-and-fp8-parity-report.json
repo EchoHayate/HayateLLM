@@ -1,0 +1,144 @@
+{
+  "study": "Quantitative Information-Loss & True Lossless Parity Audit (HayateLLM 3-Gear Rate-Distortion vs Full BF16 KV & Official FP8 E4M3 KV on Qwen3-8B)",
+  "date": "2026-12-18",
+  "hardware": "NVIDIA A100-PCIE-80GB",
+  "metrics_explained": {
+    "kv_signal_energy_loss_pct": "1 - Frobenius variance retained across KV tensors (0% = bit-identical tensors)",
+    "kl_information_loss_bits_per_token": "Shannon forward KL divergence KL(P_Full_BF16 || P_Compressed) in bits/token on answer logits",
+    "generated_token_identity_vs_bf16_pct": "Percentage of greedy generated tokens strictly identical token-for-token to uncompressed Full BF16 KV",
+    "exact_sequence_match_vs_bf16": "Fraction of full multi-token generated answers 100% bit-for-bit identical to Full BF16 KV",
+    "task_accuracy": "Strict exact-match accuracy on downstream probes"
+  },
+  "workload_1_worst_case_random_12char_cryptographic_keys": {
+    "prefix_tokens": 16384,
+    "num_queries": 48,
+    "tiers": {
+      "0_full_bf16_kv_oracle": {
+        "memory_mib": 2304.0,
+        "compression_ratio": "1.00x",
+        "vram_saved_pct": 0.0,
+        "kv_signal_energy_retained_pct": 100.0,
+        "kv_signal_energy_loss_pct": 0.0,
+        "kl_information_loss_bits_per_token": 0.0,
+        "top1_logit_agreement_pct": 100.0,
+        "generated_token_identity_vs_bf16_pct": 100.0,
+        "exact_sequence_match_vs_bf16": "48/48 (100.0%)",
+        "task_accuracy": "47/48 (97.92%)"
+      },
+      "1_reference_fp8_e4m3_kv_2x": {
+        "memory_mib": 1152.0,
+        "compression_ratio": "2.00x",
+        "vram_saved_pct": 50.0,
+        "kv_signal_energy_retained_pct": 99.93,
+        "kv_signal_energy_loss_pct": 0.07,
+        "kl_information_loss_bits_per_token": 0.0371,
+        "top1_logit_agreement_pct": 97.92,
+        "generated_token_identity_vs_bf16_pct": 98.09,
+        "exact_sequence_match_vs_bf16": "47/48 (97.9%)",
+        "task_accuracy": "47/48 (97.92%)"
+      },
+      "2_hayate_max_density_G4_r384_single": {
+        "memory_mib": 136.29,
+        "compression_ratio": "16.90x",
+        "vram_saved_pct": 94.1,
+        "kv_signal_energy_retained_pct": 92.58,
+        "kv_signal_energy_loss_pct": 7.42,
+        "kl_information_loss_bits_per_token": 0.4658,
+        "top1_logit_agreement_pct": 91.67,
+        "generated_token_identity_vs_bf16_pct": 93.86,
+        "exact_sequence_match_vs_bf16": "44/48 (91.7%)",
+        "task_accuracy": "43/48 (89.58%)"
+      },
+      "3_hayate_elastic_G4_seg2048_r384": {
+        "memory_mib": 326.65,
+        "compression_ratio": "7.05x",
+        "vram_saved_pct": 85.8,
+        "kv_signal_energy_retained_pct": 96.25,
+        "kv_signal_energy_loss_pct": 3.75,
+        "kl_information_loss_bits_per_token": 0.20021,
+        "top1_logit_agreement_pct": 91.67,
+        "generated_token_identity_vs_bf16_pct": 92.16,
+        "exact_sequence_match_vs_bf16": "44/48 (91.7%)",
+        "task_accuracy": "44/48 (91.67%)"
+      },
+      "4_hayate_lossless_grade_G2_seg2048_r512": {
+        "memory_mib": 579.3,
+        "compression_ratio": "3.98x",
+        "vram_saved_pct": 74.9,
+        "kv_signal_energy_retained_pct": 98.14,
+        "kv_signal_energy_loss_pct": 1.86,
+        "kl_information_loss_bits_per_token": 0.04018,
+        "top1_logit_agreement_pct": 97.92,
+        "generated_token_identity_vs_bf16_pct": 98.09,
+        "exact_sequence_match_vs_bf16": "47/48 (97.9%)",
+        "task_accuracy": "47/48 (97.92%)"
+      }
+    }
+  },
+  "workload_2_realistic_clinical_protocol_manual": {
+    "prefix_tokens": 23296,
+    "num_queries": 40,
+    "tiers": {
+      "0_full_bf16_kv_oracle": {
+        "memory_mib": 3276.0,
+        "compression_ratio": "1.00x",
+        "vram_saved_pct": 0.0,
+        "kv_signal_energy_retained_pct": 100.0,
+        "kv_signal_energy_loss_pct": 0.0,
+        "kl_information_loss_bits_per_token": 0.0,
+        "top1_logit_agreement_pct": 100.0,
+        "generated_token_identity_vs_bf16_pct": 100.0,
+        "exact_sequence_match_vs_bf16": "40/40 (100.0%)",
+        "task_accuracy": "35/40 (87.50%)"
+      },
+      "1_reference_fp8_e4m3_kv_2x": {
+        "memory_mib": 1638.0,
+        "compression_ratio": "2.00x",
+        "vram_saved_pct": 50.0,
+        "kv_signal_energy_retained_pct": 99.93,
+        "kv_signal_energy_loss_pct": 0.07,
+        "kl_information_loss_bits_per_token": 0.038,
+        "top1_logit_agreement_pct": 95.0,
+        "generated_token_identity_vs_bf16_pct": 99.0,
+        "exact_sequence_match_vs_bf16": "39/40 (97.5%)",
+        "task_accuracy": "34/40 (85.00%)"
+      },
+      "2_hayate_max_density_G4_r384_single": {
+        "memory_mib": 182.09,
+        "compression_ratio": "17.99x",
+        "vram_saved_pct": 94.4,
+        "kv_signal_energy_retained_pct": 90.11,
+        "kv_signal_energy_loss_pct": 9.89,
+        "kl_information_loss_bits_per_token": 4.3487,
+        "top1_logit_agreement_pct": 40.0,
+        "generated_token_identity_vs_bf16_pct": 50.0,
+        "exact_sequence_match_vs_bf16": "12/40 (30.0%)",
+        "task_accuracy": "11/40 (27.50%)"
+      },
+      "3_hayate_elastic_G4_seg2048_r384": {
+        "memory_mib": 481.22,
+        "compression_ratio": "6.81x",
+        "vram_saved_pct": 85.3,
+        "kv_signal_energy_retained_pct": 95.15,
+        "kv_signal_energy_loss_pct": 4.85,
+        "kl_information_loss_bits_per_token": 0.51425,
+        "top1_logit_agreement_pct": 87.5,
+        "generated_token_identity_vs_bf16_pct": 94.5,
+        "exact_sequence_match_vs_bf16": "36/40 (90.0%)",
+        "task_accuracy": "34/40 (85.00%)"
+      },
+      "4_hayate_lossless_grade_G2_seg2048_r512": {
+        "memory_mib": 846.12,
+        "compression_ratio": "3.87x",
+        "vram_saved_pct": 74.2,
+        "kv_signal_energy_retained_pct": 97.65,
+        "kv_signal_energy_loss_pct": 2.35,
+        "kl_information_loss_bits_per_token": 0.11021,
+        "top1_logit_agreement_pct": 92.5,
+        "generated_token_identity_vs_bf16_pct": 97.5,
+        "exact_sequence_match_vs_bf16": "39/40 (97.5%)",
+        "task_accuracy": "36/40 (90.00%)"
+      }
+    }
+  }
+}

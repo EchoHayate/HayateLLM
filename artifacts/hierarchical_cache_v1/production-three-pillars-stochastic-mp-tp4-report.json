@@ -1,0 +1,104 @@
+{
+  "kind": "HAYATELLM_PRODUCTION_THREE_PILLARS_VERIFICATION_REPORT",
+  "date": "2026-12-17",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model": "Qwen3-8B",
+  "memory_budget": {
+    "gpu_memory_utilization_or_mem_fraction_static": 0.55,
+    "context_tokens_per_tenant": 32000
+  },
+  "pillar_1_in_graph_stochastic_gpu_sampler": {
+    "sampling_config": "temperature=0.7, top_p=0.9, top_k=50, min_p=0.02",
+    "philox_rng_unique_trajectories_of_4": "4/4",
+    "official_sglang_fp8_warm_8t": {
+      "interleaved_warm_seconds": 20.46,
+      "interleaved_warm_tok_per_s": 400.5,
+      "grouped_warm_seconds": 20.5,
+      "grouped_warm_tok_per_s": 399.6
+    },
+    "official_vllm_0_26_0_fp8_warm_8t": {
+      "interleaved_warm_seconds": 16.54,
+      "interleaved_warm_tok_per_s": 495.4,
+      "grouped_warm_seconds": 16.55,
+      "grouped_warm_tok_per_s": 494.8
+    },
+    "hayatellm_cpp17_stochastic": {
+      "old_eager_sampler_8t_seconds": 16.5,
+      "old_eager_sampler_8t_tok_per_s": 496.5,
+      "in_graph_8t_interleaved_seconds": 16.16,
+      "in_graph_8t_interleaved_tok_per_s": 507.0,
+      "in_graph_8t_grouped_seconds": 16.09,
+      "in_graph_8t_grouped_tok_per_s": 509.1,
+      "in_graph_16t_interleaved_seconds": 16.94,
+      "in_graph_16t_interleaved_tok_per_s": 483.5,
+      "in_graph_16t_grouped_seconds": 16.67,
+      "in_graph_16t_grouped_tok_per_s": 491.5,
+      "speedup_8t_warm_vs_sglang_fp8": 1.27,
+      "speedup_8t_warm_vs_vllm_0_26_0_fp8": 1.03
+    }
+  },
+  "pillar_2_detached_multiprocess_ipc_engine_core_sse": {
+    "workload": "Live HTTP/1.1 + OpenAI SSE streaming (/v1/completions, stream=True, temperature=0.7, top_p=0.9, top_k=50, 64 output tokens/client across 8 32K tenants)",
+    "in_process_shared_gil": {
+      "clients_64": {
+        "total_tokens": 4096,
+        "wall_seconds": 10.52,
+        "online_sse_tok_per_s": 389.2,
+        "median_ttft_ms": 3507.1,
+        "p95_ttft_ms": 3642.6,
+        "median_tpot_ms": 105.35,
+        "p95_tpot_ms": 143.42
+      },
+      "clients_128": {
+        "total_tokens": 8192,
+        "wall_seconds": 19.09,
+        "online_sse_tok_per_s": 429.2,
+        "median_ttft_ms": 3965.0,
+        "p95_ttft_ms": 6364.6,
+        "median_tpot_ms": 238.95,
+        "p95_tpot_ms": 281.13
+      }
+    },
+    "detached_multiprocess_engine_core": {
+      "clients_64": {
+        "total_tokens": 4096,
+        "wall_seconds": 9.71,
+        "online_sse_tok_per_s": 421.6,
+        "median_ttft_ms": 2755.2,
+        "p95_ttft_ms": 2819.5,
+        "median_tpot_ms": 109.24,
+        "p95_tpot_ms": 145.25
+      },
+      "clients_128": {
+        "total_tokens": 8192,
+        "wall_seconds": 19.07,
+        "online_sse_tok_per_s": 429.7,
+        "median_ttft_ms": 6249.0,
+        "p95_ttft_ms": 6409.5,
+        "median_tpot_ms": 200.29,
+        "p95_tpot_ms": 285.46
+      }
+    }
+  },
+  "pillar_3_native_tp4_cpp17_shared_memory_cudagraph_engine": {
+    "tp_size": 4,
+    "gpus": "4x NVIDIA A100 80GB PCIe",
+    "cpp17_tp4_init_and_graph_capture_seconds": 25.21,
+    "qa_accuracy_check": "2/2",
+    "sample_qa_outputs": [
+      "ORION-7741<|im_end|>",
+      "253<|im_end|>"
+    ],
+    "bf16_allreduce_32step_token_agreement_vs_tp1_synthetic": "369/512 (expected BF16 TP partial-sum rounding drift over 32 autoregressive steps on synthetic tokens; deterministic QA is 2/2 exact)",
+    "prefill_only_64x64_8slots_seconds": 0.977,
+    "pure_decode_127steps_seconds": 9.158,
+    "pure_decode_tok_per_s": 887.5,
+    "tenants_8_interleaved_seconds": 10.13,
+    "tenants_8_interleaved_tok_per_s": 808.3,
+    "tenants_8_grouped_seconds": 10.24,
+    "tenants_8_grouped_tok_per_s": 800.4,
+    "tenants_8_stochastic_top_p_top_k_tok_per_s": 804.7,
+    "tenants_16_interleaved_seconds": 10.3,
+    "tenants_16_interleaved_tok_per_s": 795.1
+  }
+}

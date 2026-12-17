@@ -1,0 +1,121 @@
+{
+  "kind": "CPP17_SCHEDULER_AND_ZERO_FORWARD_L1_EVICTION_VLLM026_REPORT",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model": "Qwen3-8B",
+  "gpu_memory_utilization": 0.55,
+  "part_1_cpp17_native_scheduler_and_pair_coalesced_32k_showdown": {
+    "architecture": [
+      "tinyvllm/csrc/hayate_fast_scheduler.cpp (C++17 zero-boxing persistent pinned arena packer + O(1) rolling-hash paged block manager + CPU-GPU async overlap)",
+      "Stateless module-level Dynamo RMSNorm & SiluAndMul fusion (eliminates 256-guard cache eviction)",
+      "Multi-sequence fixed-split CUDA Graph capture (bs=1..64) with slot_mapping=-1 guard and in-graph LMHead+Argmax",
+      "Algebraic scale factoring + 2-request [64, 128] Tensor-Core pair coalescing in Triton Split-K decode"
+    ],
+    "engine_init_and_graph_capture_seconds": {
+      "official_vllm_0_26_0_fp8": 155.41,
+      "official_vllm_0_26_0_bf16": 130.79,
+      "hayatellm_previous": 129.14,
+      "hayatellm_cpp17_fused": 22.76,
+      "init_speedup_vs_vllm_0_26_0": 6.83
+    },
+    "greedy_token_parity_vs_python_eager": {
+      "batch_16_32steps": "492/512 (96.09%)",
+      "batch_13_padded_to_graph16_32steps": "396/416 (95.19%)"
+    },
+    "pure_decode_phase_8_tenants_64_reqs": {
+      "decode_127_steps_seconds": 13.61,
+      "ms_per_decode_step": 107.16,
+      "pure_decode_output_tok_per_s": 600.8,
+      "speedup_vs_vllm026_fp8_grouped_warm_487_8": 1.23
+    },
+    "end_to_end_64_reqs_x_128_tokens_incl_prefill": {
+      "tenants_8_32k": {
+        "vllm_0_26_0_bf16_interleaved_tok_s": 27.2,
+        "vllm_0_26_0_bf16_grouped_warm_tok_s": 147.1,
+        "vllm_0_26_0_fp8_interleaved_tok_s": 170.8,
+        "vllm_0_26_0_fp8_grouped_warm_tok_s": 487.8,
+        "hayatellm_cpp17_interleaved_seconds": 20.65,
+        "hayatellm_cpp17_interleaved_tok_s": 396.7,
+        "hayatellm_cpp17_grouped_warm_seconds": 20.67,
+        "hayatellm_cpp17_grouped_warm_tok_s": 396.3,
+        "prefill_step_64x64_seconds": 7.05,
+        "decode_127_steps_seconds": 13.61,
+        "speedup_interleaved_vs_vllm_bf16": 14.58,
+        "speedup_interleaved_vs_vllm_fp8": 2.32
+      },
+      "tenants_16_32k": {
+        "vllm_0_26_0_bf16_interleaved_tok_s": 27.1,
+        "vllm_0_26_0_bf16_grouped_tok_s": 89.5,
+        "vllm_0_26_0_fp8_interleaved_tok_s": 32.0,
+        "vllm_0_26_0_fp8_grouped_tok_s": 95.9,
+        "hayatellm_cpp17_interleaved_seconds": 23.64,
+        "hayatellm_cpp17_interleaved_tok_s": 346.5,
+        "hayatellm_cpp17_grouped_seconds": 23.4,
+        "hayatellm_cpp17_grouped_tok_s": 350.1,
+        "speedup_interleaved_vs_vllm_bf16": 12.79,
+        "speedup_interleaved_vs_vllm_fp8": 10.83,
+        "speedup_grouped_vs_vllm_fp8": 3.65
+      }
+    }
+  },
+  "part_2_automatic_zero_forward_l1_eviction_to_l2_crosstopic_breakeven": {
+    "workload": "14 distinct 32,000-token technical dossiers (448K total tokens): Topic 0..3 -> Topic 4..13 (evicts Topic 0..3 in BF16 and FP8) -> Re-mention Topic 0..3 across Reuse = 1, 2, 3",
+    "cold_and_hot_l1_zero_tax": {
+      "vllm_0_26_0_bf16_cold_4topics_s": 15.95,
+      "vllm_0_26_0_fp8_cold_4topics_s": 16.26,
+      "hayatellm_l1_only_cold_4topics_s": 14.98,
+      "hayatellm_auto_archiver_cold_4topics_s": 14.93,
+      "immediate_hot_l1_followup_hit_s": 0.151,
+      "archives_triggered_while_hot_in_l1": 0
+    },
+    "zero_forward_kv_cache_eviction_svd_seconds_per_32k_topic": {
+      "previous_with_redundant_forward_s": 9.76,
+      "single_segment_r384_zero_forward_s": 2.78,
+      "dual_elastic_4seg_r512_zero_forward_s": 7.79,
+      "single_segment_wakeup_l2_to_l0_ms": 19.86,
+      "dual_elastic_4seg_wakeup_l2_to_l0_ms": 71.36
+    },
+    "passkey_needle_accuracy_32k_after_l1_l2_l0_roundtrip": {
+      "vllm_0_26_0_bf16": "12/12 (100.0%)",
+      "vllm_0_26_0_fp8": "12/12 (100.0%)",
+      "hayatellm_dual_elastic_4seg_r512": "11/12 (91.7%)",
+      "by_depth": {
+        "early_15pct": "4/4",
+        "mid_50pct": "4/4",
+        "late_85pct": "3/4"
+      }
+    },
+    "cross_topic_remention_4_evicted_32k_topics_cumulative_seconds": [
+      {
+        "reuses_per_evicted_topic": 1,
+        "vllm_0_26_0_bf16_cum_s": 16.3,
+        "vllm_0_26_0_fp8_cum_s": 16.6,
+        "hayate_foreground_wakeup_qa_cum_s": 1.75,
+        "hayate_strict_sync_1seg_r384_cum_s": 14.25,
+        "hayate_strict_sync_4seg_r512_cum_s": 32.91,
+        "speedup_idle_evict_vs_vllm_fp8": 9.49,
+        "speedup_strict_sync_1seg_vs_vllm_fp8": 1.16
+      },
+      {
+        "reuses_per_evicted_topic": 2,
+        "vllm_0_26_0_bf16_cum_s": 32.87,
+        "vllm_0_26_0_fp8_cum_s": 33.27,
+        "hayate_foreground_wakeup_qa_cum_s": 2.94,
+        "hayate_strict_sync_1seg_r384_cum_s": 17.52,
+        "hayate_strict_sync_4seg_r512_cum_s": 34.1,
+        "speedup_idle_evict_vs_vllm_fp8": 11.32,
+        "speedup_strict_sync_1seg_vs_vllm_fp8": 1.9
+      },
+      {
+        "reuses_per_evicted_topic": 3,
+        "vllm_0_26_0_bf16_cum_s": 49.47,
+        "vllm_0_26_0_fp8_cum_s": 49.99,
+        "hayate_foreground_wakeup_qa_cum_s": 4.41,
+        "hayate_strict_sync_1seg_r384_cum_s": 20.11,
+        "hayate_strict_sync_4seg_r512_cum_s": 35.57,
+        "speedup_idle_evict_vs_vllm_fp8": 11.34,
+        "speedup_strict_sync_1seg_vs_vllm_fp8": 2.49,
+        "speedup_strict_sync_4seg_vs_vllm_fp8": 1.41
+      }
+    ]
+  }
+}

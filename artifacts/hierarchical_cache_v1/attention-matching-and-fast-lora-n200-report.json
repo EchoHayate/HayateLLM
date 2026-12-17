@@ -1,0 +1,239 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "kind": "ATTENTION_MATCHING_AND_FAST_LORA_CODESIGN_N200_REPORT",
+  "legal_compliance_n200": {
+    "arm1_naive_eviction_10pct_no_am": {
+      "compile_gpu_seconds": 1.519,
+      "compression_vs_full_kv": 9.92,
+      "eval_200_seconds": 101.79,
+      "field_accuracy_1000": 0.543,
+      "state_mib": 50.45,
+      "strict_pass_200": "73/200",
+      "strict_pass_rate": 0.365
+    },
+    "arm2_repeat_prefill_closed_form_pure_lora_0kv": {
+      "compile_gpu_seconds": 50.57,
+      "eval_200_seconds": 67.43,
+      "field_accuracy_1000": 0.299,
+      "strict_pass_200": "0/200",
+      "strict_pass_rate": 0.0
+    },
+    "arm3a_pure_attention_matching_5pct_20x_no_lora": {
+      "compile_gpu_seconds": 18.812,
+      "compression_vs_full_kv": 19.72,
+      "eval_200_seconds": 62.14,
+      "field_accuracy_1000": 0.284,
+      "state_mib": 25.37,
+      "strict_pass_200": "7/200",
+      "strict_pass_rate": 0.035
+    },
+    "arm3b_pure_attention_matching_10pct_10x_no_lora": {
+      "compile_gpu_seconds": 20.818,
+      "compression_vs_full_kv": 9.92,
+      "eval_200_seconds": 79.12,
+      "field_accuracy_1000": 0.624,
+      "state_mib": 50.45,
+      "strict_pass_200": "82/200",
+      "strict_pass_rate": 0.41
+    },
+    "arm4_am_manual_plus_fast_8seed_lora_codesign": {
+      "manual_am10_plus_8seed_lora": {
+        "am_manual_only_no_lora": {
+          "compile_gpu_seconds": 19.803,
+          "compression_vs_full_kv": 22.35,
+          "field_accuracy_1000": 0.418,
+          "state_mib": 22.39,
+          "strict_pass_200": "40/200",
+          "strict_pass_rate": 0.2
+        },
+        "am_manual_plus_fast_8seed_lora_codesign": {
+          "am_compile_seconds": 19.803,
+          "am_kv_mib": 22.39,
+          "compile_speedup_vs_18min_self_study": 23.5,
+          "compression_vs_full_kv": 7.82,
+          "eval_200_seconds": 91.21,
+          "field_accuracy_1000": 0.622,
+          "lora_45step_seconds": 26.786,
+          "lora_mib": 41.62,
+          "mcnemar_vs_am_manual_no_lora": {
+            "a_only": 59,
+            "b_only": 4,
+            "two_sided_p": 1.3821257506541063e-13
+          },
+          "mcnemar_vs_naive_evict10": {
+            "a_only": 41,
+            "b_only": 19,
+            "two_sided_p": 0.0062176026593266705
+          },
+          "strict_pass_200": "95/200",
+          "strict_pass_rate": 0.475,
+          "total_compile_gpu_seconds": 46.589,
+          "total_state_mib": 64.01
+        }
+      },
+      "manual_am20_plus_8seed_lora": {
+        "am_manual_only_no_lora": {
+          "compile_gpu_seconds": 20.069,
+          "compression_vs_full_kv": 11.25,
+          "field_accuracy_1000": 0.476,
+          "state_mib": 44.5,
+          "strict_pass_200": "62/200",
+          "strict_pass_rate": 0.31
+        },
+        "am_manual_plus_fast_8seed_lora_codesign": {
+          "am_compile_seconds": 20.069,
+          "am_kv_mib": 44.5,
+          "compile_speedup_vs_18min_self_study": 23.0,
+          "compression_vs_full_kv": 5.81,
+          "eval_200_seconds": 99.36,
+          "field_accuracy_1000": 0.77,
+          "lora_45step_seconds": 27.473,
+          "lora_mib": 41.62,
+          "mcnemar_vs_am_manual_no_lora": {
+            "a_only": 79,
+            "b_only": 2,
+            "two_sided_p": 2.747893994901158e-21
+          },
+          "mcnemar_vs_naive_evict10": {
+            "a_only": 78,
+            "b_only": 12,
+            "two_sided_p": 5.202430003083186e-13
+          },
+          "strict_pass_200": "139/200",
+          "strict_pass_rate": 0.695,
+          "total_compile_gpu_seconds": 47.542,
+          "total_state_mib": 86.12
+        }
+      }
+    },
+    "domain": "legal_compliance",
+    "eval_cases": 200,
+    "eval_fields": 1000,
+    "full_bf16_kv_ceiling_ref": {
+      "eval_200_seconds": 318.57,
+      "field_accuracy_1000": 0.873,
+      "state_mib": 500.42,
+      "strict_pass_200": "166/200",
+      "strict_pass_rate": 0.83
+    }
+  },
+  "med_triage_n200": {
+    "arm1_naive_eviction_10pct_no_am": {
+      "compile_gpu_seconds": 1.884,
+      "compression_vs_full_kv": 9.93,
+      "eval_200_seconds": 102.15,
+      "field_accuracy_1000": 0.512,
+      "state_mib": 62.64,
+      "strict_pass_200": "28/200",
+      "strict_pass_rate": 0.14
+    },
+    "arm2_repeat_prefill_closed_form_pure_lora_0kv": {
+      "compile_gpu_seconds": 56.806,
+      "eval_200_seconds": 49.44,
+      "field_accuracy_1000": 0.316,
+      "strict_pass_200": "0/200",
+      "strict_pass_rate": 0.0
+    },
+    "arm3a_pure_attention_matching_5pct_20x_no_lora": {
+      "compile_gpu_seconds": 20.689,
+      "compression_vs_full_kv": 19.78,
+      "eval_200_seconds": 67.5,
+      "field_accuracy_1000": 0.446,
+      "state_mib": 31.46,
+      "strict_pass_200": "21/200",
+      "strict_pass_rate": 0.105
+    },
+    "arm3b_pure_attention_matching_10pct_10x_no_lora": {
+      "compile_gpu_seconds": 21.765,
+      "compression_vs_full_kv": 9.93,
+      "eval_200_seconds": 83.05,
+      "field_accuracy_1000": 0.55,
+      "state_mib": 62.64,
+      "strict_pass_200": "40/200",
+      "strict_pass_rate": 0.2
+    },
+    "arm4_am_manual_plus_fast_8seed_lora_codesign": {
+      "manual_am10_plus_8seed_lora": {
+        "am_manual_only_no_lora": {
+          "compile_gpu_seconds": 18.877,
+          "compression_vs_full_kv": 19.34,
+          "field_accuracy_1000": 0.352,
+          "state_mib": 32.17,
+          "strict_pass_200": "13/200",
+          "strict_pass_rate": 0.065
+        },
+        "am_manual_plus_fast_8seed_lora_codesign": {
+          "am_compile_seconds": 18.877,
+          "am_kv_mib": 32.17,
+          "compile_speedup_vs_18min_self_study": 22.1,
+          "compression_vs_full_kv": 8.43,
+          "eval_200_seconds": 111.08,
+          "field_accuracy_1000": 0.614,
+          "lora_45step_seconds": 30.679,
+          "lora_mib": 41.62,
+          "mcnemar_vs_am_manual_no_lora": {
+            "a_only": 57,
+            "b_only": 13,
+            "two_sided_p": 1.0289941458812896e-07
+          },
+          "mcnemar_vs_naive_evict10": {
+            "a_only": 51,
+            "b_only": 22,
+            "two_sided_p": 0.0009142745821630901
+          },
+          "strict_pass_200": "57/200",
+          "strict_pass_rate": 0.285,
+          "total_compile_gpu_seconds": 49.556,
+          "total_state_mib": 73.79
+        }
+      },
+      "manual_am20_plus_8seed_lora": {
+        "am_manual_only_no_lora": {
+          "compile_gpu_seconds": 19.933,
+          "compression_vs_full_kv": 9.73,
+          "field_accuracy_1000": 0.545,
+          "state_mib": 63.91,
+          "strict_pass_200": "38/200",
+          "strict_pass_rate": 0.19
+        },
+        "am_manual_plus_fast_8seed_lora_codesign": {
+          "am_compile_seconds": 19.933,
+          "am_kv_mib": 63.91,
+          "compile_speedup_vs_18min_self_study": 21.2,
+          "compression_vs_full_kv": 5.9,
+          "eval_200_seconds": 126.84,
+          "field_accuracy_1000": 0.712,
+          "lora_45step_seconds": 31.57,
+          "lora_mib": 41.62,
+          "mcnemar_vs_am_manual_no_lora": {
+            "a_only": 75,
+            "b_only": 22,
+            "two_sided_p": 6.073393488182724e-08
+          },
+          "mcnemar_vs_naive_evict10": {
+            "a_only": 83,
+            "b_only": 20,
+            "two_sided_p": 2.6553373243016765e-10
+          },
+          "strict_pass_200": "91/200",
+          "strict_pass_rate": 0.455,
+          "total_compile_gpu_seconds": 51.503,
+          "total_state_mib": 105.53
+        }
+      }
+    },
+    "domain": "med_triage",
+    "eval_cases": 200,
+    "eval_fields": 1000,
+    "full_bf16_kv_ceiling_ref": {
+      "eval_200_seconds": 452.14,
+      "field_accuracy_1000": 0.806,
+      "state_mib": 622.16,
+      "strict_pass_200": "132/200",
+      "strict_pass_rate": 0.66
+    }
+  },
+  "parallel_gpus_used": 2,
+  "reference_paper": "Fast KV Compaction via Attention Matching (Zweiger et al., MIT, ICML 2026, arXiv:2602.16284)",
+  "wall_seconds": 941.0
+}

@@ -1,0 +1,79 @@
+{
+  "study": "Three-Stage Automatic Compressibility Gatekeeper Live A100 Verification (Qwen3-8B)",
+  "date": "2026-12-18",
+  "hardware": "NVIDIA A100-PCIE-80GB",
+  "stage1_self_information_vs_old_014_regex": {
+    "counterexample_1_locomo_digit_free_chat": {
+      "old_regex_score": 0.0144,
+      "old_regex_route": "temporal_lora (MISROUTED)",
+      "stage1_route": "latent_index_weight",
+      "num_tokens_measured": 6144,
+      "mean_bits_per_token": 3.1154,
+      "high_surprise_token_fraction": 0.3421,
+      "high_surprise_spike_bits": 9110.28,
+      "lora_capacity_budget_bits": 1440.0,
+      "reason": "high_surprise_fact_entropy_exceeds_o1_lora_route_to_ot_latent_dir"
+    },
+    "counterexample_2_repetitive_timestamp_server_log": {
+      "old_regex_score": 1.2071,
+      "old_regex_route": "latent_index_weight (MISROUTED)",
+      "stage1_route": "temporal_lora",
+      "num_tokens_measured": 6144,
+      "mean_bits_per_token": 0.0296,
+      "high_surprise_token_fraction": 0.0029,
+      "high_surprise_spike_bits": 70.91,
+      "lora_capacity_budget_bits": 1440.0,
+      "reason": "low_novel_entropy_fits_fixed_rank_o1_lora"
+    },
+    "archetype_3_procedural_cot_exemplars": {
+      "old_regex_score": 0.0318,
+      "old_regex_route": "temporal_lora",
+      "stage1_route": "temporal_lora",
+      "num_tokens_measured": 6080,
+      "mean_bits_per_token": 0.059,
+      "high_surprise_token_fraction": 0.0046,
+      "high_surprise_spike_bits": 246.02,
+      "lora_capacity_budget_bits": 1440.0,
+      "reason": "low_novel_entropy_fits_fixed_rank_o1_lora"
+    },
+    "archetype_4_cryptographic_random_key_ledger": {
+      "old_regex_score": 0.7078,
+      "old_regex_route": "latent_index_weight",
+      "stage1_route": "latent_index_weight",
+      "num_tokens_measured": 6144,
+      "mean_bits_per_token": 1.8749,
+      "high_surprise_token_fraction": 0.3247,
+      "high_surprise_spike_bits": 4511.69,
+      "lora_capacity_budget_bits": 1440.0,
+      "reason": "high_surprise_fact_entropy_exceeds_o1_lora_route_to_ot_latent_dir"
+    }
+  },
+  "stage2_svd_energy_auto_segmentation_on_16k_ledger": {
+    "accepted": true,
+    "single_dict_energy_ratio": 0.9258,
+    "final_segmented_energy_ratio": 0.9625,
+    "chosen_segment_tokens": 2048,
+    "num_segments": 8,
+    "reason": "auto_split_elastic_segments_2048_recovered_energy",
+    "downstream_exact_12char_accuracy": "46/48 (95.8%)",
+    "oracle_full_kv_accuracy": "47/48 (97.9%)"
+  },
+  "stage3_micro_probe_kl_circuit_breaker": {
+    "valid_elastic_r384": {
+      "passed": true,
+      "circuit_tripped": false,
+      "mean_kl_nats": 0.00015,
+      "top1_agreement_ratio": 1.0,
+      "action": "commit_compressed"
+    },
+    "overcompressed_r64_corruption_test": {
+      "passed": false,
+      "circuit_tripped": true,
+      "mean_kl_nats": 1.53928,
+      "top1_agreement_ratio": 0.75,
+      "action": "fallback_to_l1_kv",
+      "accuracy_without_circuit_breaker": "0/48 (0.0%)",
+      "accuracy_with_circuit_breaker_l1_fallback": "47/48 (97.9%)"
+    }
+  }
+}
