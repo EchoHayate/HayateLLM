@@ -239,13 +239,18 @@ def diagnose_stage2_svd_energy_and_compile(
     rank: int = 384,
     layer_group_size: int = 4,
     sink_tokens: int = 4,
-    single_dict_energy_threshold: float = 0.92,
+    single_dict_energy_threshold: float = 0.968,
     min_accept_energy_threshold: float = 0.82,
-    candidate_segment_sizes: tuple[int, ...] = (8192, 4096, 2048),
+    candidate_segment_sizes: tuple[int, ...] = (8192, 4096, 2048, 1024),
+    max_segments: int = 20,
+    absorb_sigma_in_weights: bool = True,
     compute_dtype: torch.dtype = torch.bfloat16,
 ) -> Stage2SVDSpectrumDecision:
-    """Stage 2: Diagnose SVD singular-value energy decay; auto-split segments or reject to L1."""
+    """Stage 2: 4-Gear Automatic SVD Energy Gearbox — shifts from 1-dict (94% saved) -> 8K/4K/2K (85% saved) -> 1K (75% lossless) or rejects to L1."""
     n_tok = int(num_tokens)
+    max_s = max(1, int(max_segments))
+    min_allowed_seg = max(256, (n_tok + max_s - 1) // max_s)
+
     single_e = measure_kv_group_svd_energy_ratio(
         kv_cache,
         block_ids,
@@ -260,12 +265,13 @@ def diagnose_stage2_svd_energy_and_compile(
 
     chosen_seg = n_tok
     final_e = single_e
-    reason = "single_dictionary_energy_sufficient"
+    reason = "gear1_single_dictionary_energy_sufficient"
 
-    if single_e < float(single_dict_energy_threshold):
-        for seg_cand in sorted(candidate_segment_sizes, reverse=True):
-            if seg_cand >= n_tok:
-                continue
+    if single_e < float(single_dict_energy_threshold) and max_s > 1:
+        valid_cands = [c for c in sorted(candidate_segment_sizes, reverse=True) if min_allowed_seg <= c < n_tok]
+        if not valid_cands and min_allowed_seg < n_tok:
+            valid_cands = [min_allowed_seg]
+        for seg_cand in valid_cands:
             cand_e = measure_kv_group_svd_energy_ratio(
                 kv_cache,
                 block_ids,
@@ -280,9 +286,9 @@ def diagnose_stage2_svd_energy_and_compile(
             chosen_seg = seg_cand
             final_e = cand_e
             if cand_e >= float(single_dict_energy_threshold):
-                reason = f"auto_split_elastic_segments_{seg_cand}_recovered_energy"
+                reason = f"auto_gear_shift_seg_{seg_cand}_met_target_energy"
                 break
-            reason = f"auto_split_elastic_segments_{seg_cand}_best_effort"
+            reason = f"auto_gear_shift_seg_{seg_cand}_max_precision_gear"
 
     if final_e < float(min_accept_energy_threshold):
         return Stage2SVDSpectrumDecision(
@@ -307,6 +313,7 @@ def diagnose_stage2_svd_energy_and_compile(
         rank_v=rank,
         sink_tokens=sink_tokens,
         segment_tokens=chosen_seg,
+        absorb_sigma_in_weights=absorb_sigma_in_weights,
         compute_dtype=compute_dtype,
     )
     n_segs = len(receipt.segments) if isinstance(receipt, ElasticSegmentedLatentReceipt) else 1

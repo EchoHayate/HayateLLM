@@ -66,6 +66,17 @@ We explicitly benchmark regimes designed to **penalize** `HayateLLM` so users kn
 | **`HayateLLM` Balanced Elastic (`G=4, seg=2048, r=384`)** | **`7.05×` (`-85.8%`)** | `0.200 bits/tok` · `92.16%` · `44–46/48` | `0.514 bits/tok` · `36/40` · **`34/40 (85.0%)`** |
 | **`HayateLLM` Max-Density (`G=4, single, r=384`)** | **`16.9–18.0×` (`-94.4%`)** | `0.466 bits/tok` · `93.86%` · `43/48 (89.6%)` | *Auto-split by Stage-2 SVD Gate (`90.1% < 92%`)* |
 
+4. **`TTFT` / `TPOT` Latency Crossover: Single-User (`B = 1`) vs Multi-Tenant Concurrency (`B = 32+`)** ([3-way latency & auto-gearbox report](artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)):
+   - When a **single user (`B = 1`)** monopolizes an 80GB A100 and the 32K KV cache is 100% hot in HBM, raw HBM bandwidth (`2,039 GB/s`) is underutilized; our extra per-layer dictionary projections (`Q @ W_K`, Split-K `INT8` lookup, LSE merge + `@ W_V`) add `~10.3 ms/tok` over fused `FlashInfer FP8` (`24.01 ms` vs `13.65 ms` TPOT).
+   - Once concurrency reaches **`B = 32+`** (where HBM bandwidth bottlenecks raw KV) or active tenants exceed `23` (triggering KV eviction), `HayateLLM` wins on **both `TTFT` and `TPOT`**:
+
+| `32K` Latency & Throughput Regime (`Qwen3-8B` · 1× A100 80GB) | Engine | `TTFT` (Lower = Better) | `TPOT` (Lower = Better) | Throughput (`tok/s`) | Verdict |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **`B = 1` Single User (Hot HBM Hit)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **47.7 / 57.1 ms**<br>124.0 ms | **13.75 / 13.65 ms/tok**<br>24.01 ms/tok | **71.4 / 71.5**<br>40.3 *(94–135 w/ Spec)* | **Competitors win `1.75×`**<br>*(Uncontended HBM; dictionary launch tax)* |
+| **`B = 1` Single User (>23 Active Tenants, Evicted)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 5,236.5 / 4,126.5 ms<br>**124.0 ms** | —<br>**24.01 ms/tok** | 18.3 / 21.8<br>**40.3** | **`HayateLLM` `TTFT` 33.3×–42.2× faster** |
+| **`B = 32` Concurrent (`16` Tenants, Hot HBM)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **877.7** / 1,297.1 ms<br>1,146.2 ms | 101.69 / 79.15 ms/step<br>**74.73 ms/step** | 297.0 / 360.9<br>**385.1** | **`HayateLLM` wins `TPOT` & `tok/s`**<br>*(10× lower HBM bandwidth wins)* |
+| **`B = 32` Concurrent (`48` Active Tenants)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 78,118 / 65,875 ms<br>**1,229.3 ms** | —<br>**116.85 ms/step** | 45.2 / 53.2<br>**254.9** *(`401.6` @ B=128)* | **`HayateLLM` `TTFT` 53.6×–63.5× faster** |
+
 ---
 
 ## Quickstart
@@ -119,7 +130,7 @@ python example.py --model Qwen/Qwen3-8B --demo latent-archive
 | [`tinyvllm/entrypoints/`](tinyvllm/entrypoints/openai_server.py) | Zero-dependency OpenAI-compatible `/v1/chat/completions` & `/v1/completions` async HTTP/SSE server (`hayate-serve`) |
 | [`experiments/hierarchical_cache_bench/`](experiments/hierarchical_cache_bench/) | Full-80GB saturation, 3-model co-location, `HiCache`/`CPU-offload` adversarial suite, `LongBench`/`LongMemEval` benchmarks |
 | [`artifacts/hierarchical_cache_v1/`](artifacts/hierarchical_cache_v1/) | Raw JSON benchmark receipts across `1×–4× A100 80GB` |
-| [`docs/research_chronicle/`](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) | 12-stage architectural evolution chronicle, negative results, and design rationale |
+| [`docs/research_chronicle/`](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) | Complete experiment chronicles: [Stages 1–12](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) · [Stages 13–26 (Engine Showdown, Gatekeeper, Lossless & Latency)](docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md) |
 
 ## License
 

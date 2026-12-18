@@ -1,0 +1,91 @@
+{
+  "study": "Zero-Manual-Switch 4-Gear Auto-Gearbox & 3-Way 32K Latency (TTFT / TPOT) + Throughput Showdown (HayateLLM vs vLLM 0.26.0 FP8 vs SGLang FP8)",
+  "date": "2026-12-18",
+  "hardware": "NVIDIA A100-PCIE-80GB (Qwen3-8B)",
+  "part1_single_engine_zero_switch_auto_gearbox": {
+    "doc1_smooth_telemetry_24k": {
+      "num_tokens": 24576,
+      "auto_selected_segments": 3,
+      "vram_saved_pct": 87.4,
+      "compile_seconds": 6.96
+    },
+    "doc3_random_12char_cryptographic_ledger_16k": {
+      "num_tokens": 16384,
+      "auto_selected_segments": 8,
+      "vram_saved_pct": 68.7,
+      "compile_seconds": 12.82,
+      "woken_l0_exact_12char_accuracy": "45/48 (93.75%)"
+    }
+  },
+  "part2_three_way_32k_latency_and_throughput": {
+    "hayate_llm_48_resident_32k_tenants": {
+      "b1_single_stream_32k_resident": {
+        "ttft_ms": 123.96,
+        "tpot_ms_per_tok": 24.01,
+        "e2e_128tok_ms": 3172.7,
+        "single_stream_tok_per_s": 40.3,
+        "note": "At B=1 when a single user monopolizes A100 HBM bandwidth, extra per-layer W_K / Split-K / LSE-merge launches add ~10.3 ms/tok vs fused FlashInfer FP8."
+      },
+      "b32_concurrent_16_tenants_32k": {
+        "batch_ttft_ms": 1146.2,
+        "step_tpot_ms": 74.73,
+        "total_seconds": 10.64,
+        "throughput_tok_per_s": 385.1
+      },
+      "b32_concurrent_32_of_48_tenants_32k": {
+        "batch_ttft_ms": 1229.3,
+        "step_tpot_ms": 116.85,
+        "total_seconds": 16.07,
+        "throughput_tok_per_s": 254.9
+      }
+    },
+    "official_vllm_026_fp8": {
+      "b1_single_stream_hot_hbm_hit": {
+        "ttft_ms": 57.09,
+        "tpot_ms_per_tok": 13.65,
+        "e2e_128tok_ms": 1791.3,
+        "single_stream_tok_per_s": 71.5
+      },
+      "b1_single_stream_evicted_miss": {
+        "ttft_ms": 4126.5,
+        "e2e_128tok_ms": 5858.5,
+        "single_stream_tok_per_s": 21.8
+      },
+      "b32_concurrent_16_tenants_hot_hbm": {
+        "batch_ttft_ms": 1297.1,
+        "step_tpot_ms": 79.15,
+        "total_seconds": 11.35,
+        "throughput_tok_per_s": 360.9
+      },
+      "b32_concurrent_32_of_48_tenants_evicting": {
+        "batch_ttft_ms": 65875.1,
+        "total_seconds": 76.95,
+        "throughput_tok_per_s": 53.2
+      }
+    },
+    "official_sglang_fp8": {
+      "b1_single_stream_hot_hbm_hit": {
+        "ttft_ms": 47.66,
+        "tpot_ms_per_tok": 13.75,
+        "e2e_128tok_ms": 1793.9,
+        "single_stream_tok_per_s": 71.4
+      },
+      "b1_single_stream_evicted_miss": {
+        "ttft_ms": 5236.5,
+        "e2e_128tok_ms": 6985.7,
+        "single_stream_tok_per_s": 18.3
+      },
+      "b32_concurrent_16_tenants_hot_hbm": {
+        "batch_ttft_ms": 877.7,
+        "step_tpot_ms": 101.69,
+        "total_seconds": 13.79,
+        "throughput_tok_per_s": 297.0
+      },
+      "b32_concurrent_32_of_48_tenants_evicting": {
+        "batch_ttft_ms": 78117.9,
+        "total_seconds": 90.55,
+        "throughput_tok_per_s": 45.2
+      }
+    }
+  }
+}

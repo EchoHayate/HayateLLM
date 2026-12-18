@@ -5,8 +5,9 @@ This file is automatically loaded by **OpenCode**, Codex, Trae, and other coding
 ## 1. Session Continuation & Full History
 
 Before answering architectural, experimental, or roadmap questions in a new session on any machine:
-1. **Read the concise 12-stage thought-evolution & architecture handoff first**:
-   - `docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md`
+1. **Read the complete thought-evolution & experiment chronicles first**:
+   - Stages 1–12: `docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md`
+   - Stages 13–26 (72B TP=4, MFlashKV 0ms swap, Thin-Dir+Weights, INT8 Triton, C++17 Scheduler, Full-80GB & 3-Model Co-Location, HiCache/CPU-Offload Adversarial Audit, 3-Stage Gatekeeper, FP8-Equivalent Lossless Parity, and TTFT/TPOT Latency): `docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md`
 2. **Consult the full sanitized turn-by-turn dialogue transcript on demand** (186 turns of design debates, critiques, negative results, and fixes; search via grep/read rather than loading all `883 KB` at once unless needed):
    - `docs/research_chronicle/2026-12-09-full-sanitized-dialogue-transcript.md`
 

@@ -552,6 +552,8 @@ class L1EvictionLatentArchiver:
             if self.adaptive_svd_gate:
                 from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage2_svd_energy_and_compile
 
+                d_pools = getattr(model, "_paged_latent_dir_pools", [])
+                max_segs = int(d_pools[0].max_segments_per_slot) if d_pools else 12
                 s2 = diagnose_stage2_svd_energy_and_compile(
                     kv_cache,
                     block_ids,
@@ -562,6 +564,7 @@ class L1EvictionLatentArchiver:
                     rank=min(self.rank_k, self.rank_v),
                     layer_group_size=self.layer_group_size,
                     sink_tokens=self.sink_tokens,
+                    max_segments=max_segs,
                     compute_dtype=c_dt,
                 )
                 if not s2.accepted or s2.receipt is None:
@@ -700,6 +703,8 @@ class L1EvictionLatentArchiver:
         if self.adaptive_svd_gate:
             from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage2_svd_energy_and_compile
 
+            d_pools = getattr(model, "_paged_latent_dir_pools", [])
+            max_segs = int(d_pools[0].max_segments_per_slot) if d_pools else 12
             s2 = diagnose_stage2_svd_energy_and_compile(
                 kv_cache,
                 block_ids,
@@ -710,6 +715,7 @@ class L1EvictionLatentArchiver:
                 rank=min(self.rank_k, self.rank_v),
                 layer_group_size=self.layer_group_size,
                 sink_tokens=self.sink_tokens,
+                max_segments=max_segs,
                 compute_dtype=c_dt,
             )
             if not s2.accepted or s2.receipt is None:
