@@ -1113,6 +1113,7 @@ class PagedSharedLatentDirectoryPool(nn.Module):
         self._group_cached_views: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self._cached_cu_seqlens: tuple[int, int, list[int]] | None = None
         self._decode_scratch_cache: dict[tuple, tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+        self._graph_decode_scratch_cache: dict[tuple, tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = {}
 
     @property
     def pool_device(self) -> torch.device:
@@ -1538,7 +1539,11 @@ class MultiSlotLayerWeightDictionaryPool(nn.Module):
             max_segs = dir_pool.max_segments_per_slot
 
             sc_key = (bc_tot, self.num_q_heads, self.r_pad, self.max_sink, n_sp, q_c.device)
-            sc_bufs = dir_pool._decode_scratch_cache.get(sc_key)
+            is_capturing = bool(q_c.is_cuda and torch.cuda.is_current_stream_capturing())
+            target_sc_cache = (
+                dir_pool._graph_decode_scratch_cache if is_capturing else dir_pool._decode_scratch_cache
+            )
+            sc_bufs = target_sc_cache.get(sc_key)
             if sc_bufs is None:
                 sc_bufs = (
                     torch.empty((bc_tot, self.num_q_heads, self.r_pad), device=q_c.device, dtype=torch.bfloat16),
@@ -1547,7 +1552,7 @@ class MultiSlotLayerWeightDictionaryPool(nn.Module):
                     torch.empty((bc_tot, n_sp, self.num_q_heads, self.r_pad), device=q_c.device, dtype=torch.bfloat16),
                     torch.empty((bc_tot, n_sp, self.num_q_heads), device=q_c.device, dtype=torch.float32),
                 )
-                dir_pool._decode_scratch_cache[sc_key] = sc_bufs
+                target_sc_cache[sc_key] = sc_bufs
             q_lat, q_bias, sc_sink, part_v, part_lse = sc_bufs
             out_o = torch.empty_like(cur_o)
 
@@ -2501,6 +2506,7 @@ def load_receipt_into_paged_latent_slot(
         if need_expand:
             for dp in dir_pools:
                 dp._graph_captured_c_max = new_max_segs
+                dp._graph_decode_scratch_cache.clear()
         hbm_dir_bytes = sum(dp.active_directory_hbm_bytes() for dp in dir_pools)
         return {
             "slot_id": int(slot_id),
@@ -2537,6 +2543,7 @@ def load_receipt_into_paged_latent_slot(
     if need_expand_single:
         for dp in dir_pools:
             dp._graph_captured_c_max = new_max_segs
+            dp._graph_decode_scratch_cache.clear()
     hbm_dir_bytes = sum(dp.active_directory_hbm_bytes() for dp in dir_pools)
     return {
         "slot_id": int(slot_id),

@@ -4,7 +4,10 @@ import os
 from pathlib import Path
 from time import perf_counter
 import torch
-from tqdm.auto import tqdm
+try:
+    from tqdm.auto import tqdm
+except ImportError:  # pragma: no cover
+    tqdm = None  # type: ignore[assignment]
 
 from tinyvllm.engine.flash_attn_split_policy import (
     FlashAttentionSplitInputs,
@@ -810,7 +813,11 @@ class CppFastDecodeEngine:
         for raw_p, sp in zip(prompts, sp_list):
             self._enqueue_single_sp_request(raw_p, sp)
 
-        pbar = tqdm(total=len(prompts), desc="Generating (C++17)", dynamic_ncols=True) if use_tqdm else None
+        pbar = (
+            tqdm(total=len(prompts), desc="Generating (C++17)", dynamic_ncols=True)
+            if (use_tqdm and tqdm is not None)
+            else None
+        )
 
         while not self.core.is_finished():
             if self.core.should_schedule_prefill():

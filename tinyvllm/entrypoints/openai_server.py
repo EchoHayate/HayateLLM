@@ -230,6 +230,10 @@ class OpenAIServingServer:
                     raise
             finally:
                 eof_watcher.cancel()
+                try:
+                    await eof_watcher
+                except (asyncio.CancelledError, Exception):
+                    pass
                 self.active_requests = max(0, self.active_requests - 1)
         except (ConnectionError, BrokenPipeError):
             if await self.async_engine.abort(req_id):

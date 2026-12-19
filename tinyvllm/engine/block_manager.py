@@ -3,7 +3,6 @@ from dataclasses import dataclass
 import hashlib
 from typing import Optional
 import xxhash
-#[thinking] 这里是把token_ids转换成hash值 然后去做处理 这样做：用哈希处理 token_ids 能减轻 KV 缓存负担  有没有别的方式呢
 import numpy as np
 
 from tinyvllm.engine.block_identity import BlockTableIdentitySeal

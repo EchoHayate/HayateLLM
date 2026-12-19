@@ -21,8 +21,10 @@ jobs:
 
       - name: Install CPU PyTorch & build dependencies for C++17 scheduler + unit tests
         run: |
-          python -m pip install --upgrade pip ninja
+          python -m pip install --upgrade pip ninja numpy tqdm xxhash safetensors
           pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-deps -e .
+          hayate-serve --help > /dev/null
 
       - name: Verify Markdown links across README, README_ZH, AGENTS, and Chronicles
         run: |

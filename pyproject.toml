@@ -4,16 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hayate-llm"
-version = "0.3.0"
+version = "0.3.1"
 description = "High-throughput LLM inference engine with C++17 paged scheduling, Triton INT8 latent-directory weight pools, and L0-L3 hierarchical parametric caching."
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"
 dependencies = [
     "torch>=2.3.0",
-    "triton>=3.0.0",
+    "triton>=3.0.0; sys_platform == 'linux'",
     "transformers>=4.45.0",
     "safetensors>=0.4.0",
+    "numpy>=1.24.0",
+    "tqdm>=4.66.0",
+    "xxhash>=3.4.0",
 ]
 
 [project.scripts]

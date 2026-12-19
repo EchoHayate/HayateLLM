@@ -408,6 +408,7 @@ def _swap_in_multi_segment_pinned_l2(
     if need_expand:
         for dp in dir_pools:
             dp._graph_captured_c_max = new_max_segs
+            dp._graph_decode_scratch_cache.clear()
     return need_expand
 
 
@@ -630,63 +631,65 @@ class L1EvictionLatentArchiver:
 
             stream_ctx = contextlib.nullcontext()
 
-        with stream_ctx:
-            head_dim = int(kv_cache.shape[-1])
-            cos_neg, sin_neg = compute_inverse_rope_cos_sin(
-                num_tokens,
-                head_dim,
-                model=model,
-                rope_theta=rope_theta,
-                device=kv_cache.device,
-            )
-            c_dt = kv_cache.dtype if kv_cache.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16
-            if self.adaptive_svd_gate:
-                from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage2_svd_energy_and_compile
+        try:
+            with stream_ctx:
+                head_dim = int(kv_cache.shape[-1])
+                cos_neg, sin_neg = compute_inverse_rope_cos_sin(
+                    num_tokens,
+                    head_dim,
+                    model=model,
+                    rope_theta=rope_theta,
+                    device=kv_cache.device,
+                )
+                c_dt = kv_cache.dtype if kv_cache.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16
+                if self.adaptive_svd_gate:
+                    from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage2_svd_energy_and_compile
 
-                d_pools = getattr(model, "_paged_latent_dir_pools", [])
-                max_segs = int(d_pools[0].max_segments_per_slot) if d_pools else 12
-                s2 = diagnose_stage2_svd_energy_and_compile(
-                    kv_cache,
-                    block_ids,
-                    num_tokens,
-                    num_q_heads=num_q_heads,
-                    cos_neg_prefix_len=cos_neg,
-                    sin_neg_prefix_len=sin_neg,
-                    rank=min(self.rank_k, self.rank_v),
-                    layer_group_size=self.layer_group_size,
-                    sink_tokens=self.sink_tokens,
-                    max_segments=max_segs,
-                    compute_dtype=c_dt,
-                )
-                if not s2.accepted or s2.receipt is None:
-                    with self._lock:
-                        self.stats["svd_gate_rejections"] += 1
-                    return
-                receipt = s2.receipt
-            else:
-                receipt = compile_paged_l1_kv_zero_forward(
-                    kv_cache,
-                    block_ids,
-                    num_tokens,
-                    num_q_heads=num_q_heads,
-                    cos_neg_prefix_len=cos_neg,
-                    sin_neg_prefix_len=sin_neg,
-                    layer_group_size=self.layer_group_size,
-                    rank_k=self.rank_k,
-                    rank_v=self.rank_v,
-                    sink_tokens=self.sink_tokens,
-                    segment_tokens=self.segment_tokens,
-                    compute_dtype=c_dt,
-                )
-            if self.enable_kl_circuit_breaker:
-                kl_ok, _kl_val = self._verify_stage3_attention_kl_on_receipt(
-                    kv_cache, block_ids, num_tokens, cos_neg, sin_neg, receipt
-                )
-                if not kl_ok:
-                    del receipt
-                    with self._lock:
-                        self.stats["kl_circuit_breaker_trips"] += 1
-                    return
+                    d_pools = getattr(model, "_paged_latent_dir_pools", [])
+                    max_segs = int(d_pools[0].max_segments_per_slot) if d_pools else 12
+                    s2 = diagnose_stage2_svd_energy_and_compile(
+                        kv_cache,
+                        block_ids,
+                        num_tokens,
+                        num_q_heads=num_q_heads,
+                        cos_neg_prefix_len=cos_neg,
+                        sin_neg_prefix_len=sin_neg,
+                        rank=min(self.rank_k, self.rank_v),
+                        layer_group_size=self.layer_group_size,
+                        sink_tokens=self.sink_tokens,
+                        max_segments=max_segs,
+                        compute_dtype=c_dt,
+                    )
+                    if not s2.accepted or s2.receipt is None:
+                        with self._lock:
+                            self.stats["svd_gate_rejections"] += 1
+                        return
+                    receipt = s2.receipt
+                else:
+                    receipt = compile_paged_l1_kv_zero_forward(
+                        kv_cache,
+                        block_ids,
+                        num_tokens,
+                        num_q_heads=num_q_heads,
+                        cos_neg_prefix_len=cos_neg,
+                        sin_neg_prefix_len=sin_neg,
+                        layer_group_size=self.layer_group_size,
+                        rank_k=self.rank_k,
+                        rank_v=self.rank_v,
+                        sink_tokens=self.sink_tokens,
+                        segment_tokens=self.segment_tokens,
+                        compute_dtype=c_dt,
+                    )
+                if self.enable_kl_circuit_breaker:
+                    kl_ok, _kl_val = self._verify_stage3_attention_kl_on_receipt(
+                        kv_cache, block_ids, num_tokens, cos_neg, sin_neg, receipt
+                    )
+                    if not kl_ok:
+                        del receipt
+                        with self._lock:
+                            self.stats["kl_circuit_breaker_trips"] += 1
+                        return
+        finally:
             if kv_cache.is_cuda and self._bg_stream is not None:
                 self._bg_stream.synchronize()
 
