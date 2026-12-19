@@ -126,28 +126,115 @@ def disable_act_quant_in_layers(model: nn.Module, skip_first: int, skip_last: in
     )
 
 
+def _is_auxiliary_quant_scale_key(weight_name: str) -> bool:
+    return weight_name.endswith(
+        (
+            ".weight_scale",
+            ".weight_scale_inv",
+            ".input_scale",
+            ".activation_scale",
+            ".k_scale",
+            ".v_scale",
+            ".q_scale",
+        )
+    )
+
+
+def _dequantize_fp8_or_scaled_tensor(
+    raw_w: torch.Tensor,
+    safe_file,
+    weight_name: str,
+    file_keys: set[str],
+    target_dtype: torch.dtype,
+) -> torch.Tensor:
+    """Dequantize HuggingFace FP8 (E4M3 / E5M2) or scaled weights using scalar, channel, or 2D block scales."""
+    scale_t = None
+    if weight_name.endswith(".weight"):
+        prefix = weight_name[: -len(".weight")]
+        for cand in (f"{prefix}.weight_scale_inv", f"{prefix}.weight_scale"):
+            if cand in file_keys:
+                scale_t = safe_file.get_tensor(cand).to(torch.float32)
+                break
+
+    is_fp8 = str(raw_w.dtype) in (
+        "torch.float8_e4m3fn",
+        "torch.float8_e4m3fnuz",
+        "torch.float8_e5m2",
+        "torch.float8_e5m2fnuz",
+    )
+    if scale_t is None and not is_fp8:
+        return raw_w
+
+    w_f32 = raw_w.to(torch.float32)
+    if scale_t is not None:
+        if scale_t.numel() == 1:
+            w_f32 = w_f32 * scale_t.reshape(())
+        elif w_f32.dim() == 2 and scale_t.dim() == 1 and scale_t.shape[0] == w_f32.shape[0]:
+            w_f32 = w_f32 * scale_t.unsqueeze(1)
+        elif w_f32.dim() == 2 and scale_t.dim() == 2:
+            if scale_t.shape == (w_f32.shape[0], 1) or scale_t.shape == (1, w_f32.shape[1]) or scale_t.shape == w_f32.shape:
+                w_f32 = w_f32 * scale_t
+            else:
+                # 2D block-wise FP8 (e.g., 128x128 blocks in Qwen3-FP8 / DeepSeek-FP8)
+                sr, sc = int(scale_t.shape[0]), int(scale_t.shape[1])
+                br = (w_f32.shape[0] + sr - 1) // sr
+                bc = (w_f32.shape[1] + sc - 1) // sc
+                s_exp = scale_t.repeat_interleave(br, dim=0).repeat_interleave(bc, dim=1)
+                w_f32 = w_f32 * s_exp[: w_f32.shape[0], : w_f32.shape[1]]
+    return w_f32.to(dtype=target_dtype)
+
+
 def load_model(model: nn.Module, path: str, smoothquant_scale_path: str | None = None,
                act_quant_skip_first: int = 0, act_quant_skip_last: int = 0,
                act_quant_skip_layers: list[int] | None = None):
+    import re
+
+    expert_re = re.compile(r"^(.*\.mlp)\.experts\.(\d+)\.(gate_proj|up_proj|down_proj)\.weight$")
     # 获取模型中的 packed_modules_mapping 属性，如果没有，那么返回空字典
     packed_modules_mapping = getattr(model, "packed_modules_mapping", {})
     for file in glob(os.path.join(path, "*.safetensors")):
         with safe_open(file, "pt", "cpu") as f:     #先加载到cpu再gpu 防止vram溢出   不管什么并行 都是先读取到cpu 再分配到gpu上
+            file_keys = set(f.keys())
             for weight_name in f.keys():
+                if _is_auxiliary_quant_scale_key(weight_name):
+                    continue
+                m_exp = expert_re.match(weight_name)
+                if m_exp is not None:
+                    mlp_prefix, exp_idx_s, proj_kind = m_exp.groups()
+                    exp_id = int(exp_idx_s)
+                    if proj_kind in ("gate_proj", "up_proj"):
+                        param = model.get_parameter(f"{mlp_prefix}.w_gate_up")
+                        t_val = _dequantize_fp8_or_scaled_tensor(
+                            f.get_tensor(weight_name), f, weight_name, file_keys, param.dtype
+                        )
+                        param.weight_loader(param, t_val, exp_id, 0 if proj_kind == "gate_proj" else 1)
+                    else:
+                        param = model.get_parameter(f"{mlp_prefix}.w_down")
+                        t_val = _dequantize_fp8_or_scaled_tensor(
+                            f.get_tensor(weight_name), f, weight_name, file_keys, param.dtype
+                        )
+                        param.weight_loader(param, t_val, exp_id)
+                    continue
                 # 如果k是压缩过的，那么需要从packed_modules_mapping中找到完整的，
                 # 将weight_name中压缩过的k替换成完整的，才是正确的参数名
                 for k in packed_modules_mapping: #匹配packed_modules_mapping和safetensor里的的key
                     if k in weight_name:                                        # shared_id 是因为模型是GQA, 一组q共享kv
-                        v, shared_id = packed_modules_mapping[k]        
+                        v, shared_id = packed_modules_mapping[k]
                         param_name = weight_name.replace(k, v)          #e.g. qkv_proj替换q_proj
                         param = model.get_parameter(param_name)         #通过这种方式实现了 3×[hidden_size, hidden_size] -> [3×hidden_size, hidden_size]
                         weight_loader = getattr(param, "weight_loader")
-                        weight_loader(param, f.get_tensor(weight_name), shared_id)
+                        t_val = _dequantize_fp8_or_scaled_tensor(
+                            f.get_tensor(weight_name), f, weight_name, file_keys, param.dtype
+                        )
+                        weight_loader(param, t_val, shared_id)
                         break
                 else:
                     param = model.get_parameter(weight_name)        #按名字找到模型中需要赋值的‘容器’ 获取模型中的参数对象
                     weight_loader = getattr(param, "weight_loader", default_weight_loader)  # 获取参数的加载方法
-                    weight_loader(param, f.get_tensor(weight_name))     #f.get_tensor按键取值
+                    t_val = _dequantize_fp8_or_scaled_tensor(
+                        f.get_tensor(weight_name), f, weight_name, file_keys, param.dtype
+                    )
+                    weight_loader(param, t_val)     #f.get_tensor按键取值
 
     # SmoothQuant：在 fp 权重已就位、量化未发生的窗口里把 s 迁移到 weight
     if smoothquant_scale_path is not None:

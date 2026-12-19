@@ -4246,6 +4246,23 @@ class LLMEngine:
             max_probe_attn_kl_nats=max_probe_attn_kl_nats,
         )
         self.l1_eviction_archiver = archiver
+        self.model_runner._tp_local_archiver = archiver
+        if self.model_runner.world_size > 1:
+            self.model_runner.call(
+                "init_tp_local_l1_archiver",
+                int(max_slots),
+                int(max_l2_entries),
+                int(min_archive_tokens),
+                int(keep_tail_tokens),
+                int(grp_sz),
+                int(rank_k),
+                int(rank_v),
+                int(sink_tokens),
+                int(segment_tokens),
+                bool(pin_memory),
+                bool(async_background),
+                float(high_watermark_ratio),
+            )
         if int(segment_tokens) > 0:
             est_segs = min(
                 8,
@@ -4253,8 +4270,12 @@ class LLMEngine:
             )
             dir_pools = getattr(self.model_runner.model, "_paged_latent_dir_pools", [])
             if dir_pools and est_segs > dir_pools[0]._graph_captured_c_max:
-                for dp in dir_pools:
-                    dp._graph_captured_c_max = est_segs
+                if self.model_runner.world_size > 1:
+                    self.model_runner.call("tp_set_latent_graph_c_max", int(est_segs))
+                else:
+                    for dp in dir_pools:
+                        dp._graph_captured_c_max = est_segs
+                        dp._graph_decode_scratch_cache.clear()
                 if not self.model_runner.enforce_eager:
                     self._recapture_cudagraph_on_rank_growth()
             # Pre-compile Triton prefill kernel at startup so Wave-1 wakeup has 0s JIT latency!

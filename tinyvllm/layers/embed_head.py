@@ -10,11 +10,15 @@ from tinyvllm.engine.decode_internal_profiler import (
 from tinyvllm.utils.context import get_context
 
 # 输入embedding层
-class VocabParallelEmbedding(nn.Module):        
+class VocabParallelEmbedding(nn.Module):
     def __init__(self, num_embeddings: int, embedding_dim: int):
         super().__init__()
-        self.tp_rank = dist.get_rank()              # 张量并行id, 分块的张量序号
-        self.tp_size = dist.get_world_size()        # 张量并行大小
+        try:
+            self.tp_rank = int(dist.get_rank())
+            self.tp_size = int(dist.get_world_size())
+        except Exception:
+            self.tp_rank = 0
+            self.tp_size = 1
         assert num_embeddings % self.tp_size == 0 
         self.num_embeddings = num_embeddings
         self.num_embeddings_per_partition = self.num_embeddings // self.tp_size

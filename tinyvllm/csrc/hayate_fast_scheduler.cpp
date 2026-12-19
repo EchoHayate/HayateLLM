@@ -93,6 +93,8 @@ struct FastSeq {
     int64_t lora_parent_slot_id = 0;
     int64_t lora_max_pos = 2147483647LL;
     int64_t latent_dir_slot_id = 0;
+    int32_t hashed_prompt_blocks = 0;
+    bool blocks_allocated = false;
     bool finished = false;
     bool aborted = false;
 
@@ -188,6 +190,12 @@ public:
         }
         next_seq_id_ = 0;
         prepacked_valid_ = false;
+        last_step_was_prefill_ = false;
+        prefill_chunks_executed_ = 0;
+        interleaved_decode_steps_ = 0;
+        last_prefill_batch_.clear();
+        last_prefill_end_pos_.clear();
+        last_prefill_is_final_.clear();
         stream_events_.clear();
         last_spec_drafts_.clear();
         spec_verify_steps_ = 0;
@@ -240,6 +248,22 @@ public:
         auto_archive_enabled_ = enabled;
         auto_archive_min_tokens_ = std::max(block_size_, min_prefix_tokens);
         auto_archive_keep_tail_ = std::max(1, keep_tail_tokens);
+    }
+
+    void set_chunked_prefill_size(int32_t chunk_tokens) {
+        chunked_prefill_size_ = (chunk_tokens > 0) ? chunk_tokens : 0;
+    }
+
+    int32_t get_chunked_prefill_size() const {
+        return chunked_prefill_size_;
+    }
+
+    py::dict get_chunked_prefill_stats() const {
+        py::dict out;
+        out["chunked_prefill_size"] = chunked_prefill_size_;
+        out["prefill_chunks_executed"] = prefill_chunks_executed_;
+        out["interleaved_decode_steps"] = interleaved_decode_steps_;
+        return out;
     }
 
     bool has_live_l1_prefix(const std::vector<int32_t>& prefix_tokens) const {
@@ -352,6 +376,9 @@ public:
             if (seqs_[idx].seq_id == target_seq_id) {
                 seqs_[idx].finished = true;
                 seqs_[idx].aborted = true;
+                if (seqs_[idx].blocks_allocated) {
+                    deallocate_sequence_blocks(seqs_[idx]);
+                }
                 waiting_.erase(it);
                 return true;
             }
@@ -504,16 +531,21 @@ public:
         if (waiting_.empty()) {
             return false;
         }
+        // Fair Chunked-Prefill ping-pong: yield 1 decode step to active streaming users between prefill chunks!
+        if (chunked_prefill_size_ > 0 && !running_.empty() && last_step_was_prefill_) {
+            return false;
+        }
         const FastSeq& seq = seqs_[waiting_.front()];
         auto adm = estimate_admission(seq);
         if (adm.second > num_kv_blocks_) {
             throw std::runtime_error("Prompt requires more KV blocks than total engine KV capacity");
         }
-        int32_t prefill_toks = seq.num_tokens() - adm.first;
-        if (prefill_toks > max_num_batched_tokens_ && running_.empty()) {
+        int32_t rem_toks = seq.num_tokens() - adm.first;
+        int32_t step_toks = (chunked_prefill_size_ > 0) ? std::min(rem_toks, chunked_prefill_size_) : rem_toks;
+        if (step_toks > max_num_batched_tokens_ && running_.empty()) {
             throw std::runtime_error("Prompt uncached tokens exceed max_num_batched_tokens");
         }
-        return (prefill_toks <= max_num_batched_tokens_) &&
+        return (step_toks <= max_num_batched_tokens_) &&
                (static_cast<int32_t>(free_blocks_.size()) >= adm.second) &&
                (static_cast<int32_t>(running_.size()) < max_num_seqs_);
     }
@@ -530,32 +562,70 @@ public:
         auto v_bt = TensorView2D::from_py(pref_bt_i32_obj);
 
         std::vector<int32_t> batch_indices;
+        std::vector<int32_t> batch_end_pos;
+        std::vector<bool> batch_is_final;
         batch_indices.reserve(max_num_seqs_);
+        batch_end_pos.reserve(max_num_seqs_);
+        batch_is_final.reserve(max_num_seqs_);
         int32_t batched_toks = 0;
         int32_t max_blocks_used = 0;
+        int32_t step_budget = (chunked_prefill_size_ > 0)
+                                  ? std::min(max_num_batched_tokens_, chunked_prefill_size_)
+                                  : max_num_batched_tokens_;
 
         while (!waiting_.empty() &&
                static_cast<int32_t>(running_.size() + batch_indices.size()) < max_num_seqs_) {
             int32_t idx = waiting_.front();
             FastSeq& seq = seqs_[idx];
             auto adm = estimate_admission(seq);
-            int32_t prefill_toks = seq.num_tokens() - adm.first;
-            if (batched_toks + prefill_toks > max_num_batched_tokens_ ||
-                static_cast<int32_t>(free_blocks_.size()) < adm.second) {
+            int32_t rem_toks = seq.num_tokens() - adm.first;
+            if (static_cast<int32_t>(free_blocks_.size()) < adm.second) {
                 break;
             }
-            waiting_.pop_front();
-            allocate_sequence_blocks(seq);
-            prefill_toks = seq.num_tokens() - seq.num_cached_tokens;
-            batched_toks += prefill_toks;
-            max_blocks_used = std::max(max_blocks_used, static_cast<int32_t>(seq.block_table.size()));
-            batch_indices.push_back(idx);
+            if (chunked_prefill_size_ == 0) {
+                if (batched_toks + rem_toks > step_budget) {
+                    break;
+                }
+                waiting_.pop_front();
+                allocate_sequence_blocks(seq, /*defer_uncomputed_hashes=*/false);
+                int32_t end_pos = seq.num_tokens();
+                int32_t sq = end_pos - seq.num_cached_tokens;
+                batched_toks += sq;
+                max_blocks_used = std::max(max_blocks_used, static_cast<int32_t>(seq.block_table.size()));
+                batch_indices.push_back(idx);
+                batch_end_pos.push_back(end_pos);
+                batch_is_final.push_back(true);
 
-            if (auto_archive_enabled_ &&
-                seq.latent_dir_slot_id == 0 &&
-                seq.lora_slot_id == 0 &&
-                seq.num_prompt_tokens >= auto_archive_min_tokens_) {
-                maybe_register_archivable_prefix(seq);
+                if (auto_archive_enabled_ &&
+                    seq.latent_dir_slot_id == 0 &&
+                    seq.lora_slot_id == 0 &&
+                    seq.num_prompt_tokens >= auto_archive_min_tokens_) {
+                    maybe_register_archivable_prefix(seq);
+                }
+            } else {
+                int32_t room = step_budget - batched_toks;
+                if (room <= 0) {
+                    break;
+                }
+                if (!seq.blocks_allocated) {
+                    allocate_sequence_blocks(seq, /*defer_uncomputed_hashes=*/true);
+                }
+                int32_t uncached = seq.num_tokens() - seq.num_cached_tokens;
+                int32_t take_toks = std::min(uncached, room);
+                int32_t end_pos = seq.num_cached_tokens + take_toks;
+                bool is_final = (end_pos >= seq.num_tokens());
+                if (is_final) {
+                    waiting_.pop_front();
+                }
+                batched_toks += take_toks;
+                max_blocks_used = std::max(max_blocks_used, static_cast<int32_t>(seq.block_table.size()));
+                batch_indices.push_back(idx);
+                batch_end_pos.push_back(end_pos);
+                batch_is_final.push_back(is_final);
+                if (!is_final) {
+                    // Partial chunk remains at waiting_.front(); stop packing further waiting seqs this step.
+                    break;
+                }
             }
         }
 
@@ -589,6 +659,7 @@ public:
         bool any_lat_slot = false;
         bool any_lora_slot = false;
         bool needs_special_sampler = false;
+        bool any_final = false;
 
         std::vector<int64_t> latent_seq_slots(bsz, 0);
         std::vector<int64_t> prefill_seq_ids(bsz, 0);
@@ -602,19 +673,19 @@ public:
         for (int32_t bi = 0; bi < bsz; ++bi) {
             int32_t idx = batch_indices[bi];
             const FastSeq& seq = seqs_[idx];
-            int32_t seqlen = seq.num_tokens();
+            int32_t end_pos = batch_end_pos[bi];
             int32_t cached = seq.num_cached_tokens;
-            int32_t sq = seqlen - cached;
-            int32_t sk = seqlen;
+            int32_t sq = end_pos - cached;
+            int32_t sk = end_pos;
             if (cached > 0) {
                 has_prefix_cache = true;
             }
             max_sq = std::max(max_sq, sq);
             max_sk = std::max(max_sk, sk);
             cu_q_ptr[bi + 1] = cu_q_ptr[bi] + sq;
-            cu_k_ptr[bi + 1] = cu_k_ptr[bi] + sk;
+            cu_k_ptr[bi + 1] = cu_k_ptr[bi + 1 - 1] + sk;
 
-            for (int32_t p = cached; p < seqlen; ++p) {
+            for (int32_t p = cached; p < end_pos; ++p) {
                 in_ptr[cursor] = static_cast<int64_t>(seq.token_ids[p]);
                 pos_ptr[cursor] = static_cast<int64_t>(p);
                 int32_t blk_idx = p / block_size_;
@@ -646,11 +717,15 @@ public:
             if (seq.repetition_penalty != 1.0f || seq.seed >= 0 || seq.top_k > 512) {
                 needs_special_sampler = true;
             }
-
-            running_.push_back(idx);
+            if (batch_is_final[bi]) {
+                any_final = true;
+                running_.push_back(idx);
+            }
         }
 
         last_prefill_batch_ = std::move(batch_indices);
+        last_prefill_end_pos_ = std::move(batch_end_pos);
+        last_prefill_is_final_ = batch_is_final;
         prepacked_valid_ = false;
 
         out["total_q"] = cursor;
@@ -662,6 +737,8 @@ public:
         out["needs_special_sampler"] = needs_special_sampler;
         out["any_lat_slot"] = any_lat_slot;
         out["any_lora_slot"] = any_lora_slot;
+        out["any_final"] = any_final;
+        out["final_mask"] = batch_is_final;
         out["latent_seq_slots"] = latent_seq_slots;
         out["seq_ids"] = prefill_seq_ids;
         out["temperatures"] = temperatures;
@@ -685,9 +762,9 @@ public:
             lora_tok_slots.reserve(cursor);
             parent_tok_slots.reserve(cursor);
             lora_tok_max_pos.reserve(cursor);
-            for (int32_t idx : last_prefill_batch_) {
-                const FastSeq& seq = seqs_[idx];
-                int32_t sq = seq.num_tokens() - seq.num_cached_tokens;
+            for (size_t bi = 0; bi < last_prefill_batch_.size(); ++bi) {
+                const FastSeq& seq = seqs_[last_prefill_batch_[bi]];
+                int32_t sq = last_prefill_end_pos_[bi] - seq.num_cached_tokens;
                 for (int32_t k = 0; k < sq; ++k) {
                     lora_tok_slots.push_back(seq.lora_slot_id);
                     parent_tok_slots.push_back(seq.lora_parent_slot_id);
@@ -701,6 +778,23 @@ public:
         return out;
     }
 
+    void commit_incomplete_prefill_chunks() {
+        int32_t n = static_cast<int32_t>(last_prefill_batch_.size());
+        for (int32_t i = 0; i < n; ++i) {
+            int32_t idx = last_prefill_batch_[i];
+            FastSeq& seq = seqs_[idx];
+            int32_t end_pos = last_prefill_end_pos_[i];
+            seq.num_cached_tokens = end_pos;
+            register_completed_prompt_blocks_up_to(seq, end_pos);
+        }
+        prefill_chunks_executed_ += n;
+        last_step_was_prefill_ = true;
+        last_prefill_batch_.clear();
+        last_prefill_end_pos_.clear();
+        last_prefill_is_final_.clear();
+        prepacked_valid_ = false;
+    }
+
     void commit_prefill_tokens(py::object sampled_tokens_obj) {
         auto v = TensorView1D::from_py(sampled_tokens_obj);
         const int64_t* tok_ptr = static_cast<const int64_t*>(v.ptr);
@@ -710,11 +804,32 @@ public:
         }
         for (int32_t i = 0; i < n; ++i) {
             int32_t idx = last_prefill_batch_[i];
-            int32_t tok = static_cast<int32_t>(tok_ptr[i]);
-            append_and_check_finish(seqs_[idx], tok);
+            FastSeq& seq = seqs_[idx];
+            int32_t end_pos = last_prefill_end_pos_[i];
+            seq.num_cached_tokens = end_pos;
+            if (chunked_prefill_size_ > 0) {
+                register_completed_prompt_blocks_up_to(seq, end_pos);
+            }
+            if (last_prefill_is_final_[i]) {
+                if (chunked_prefill_size_ > 0 &&
+                    auto_archive_enabled_ &&
+                    seq.latent_dir_slot_id == 0 &&
+                    seq.lora_slot_id == 0 &&
+                    seq.num_prompt_tokens >= auto_archive_min_tokens_) {
+                    maybe_register_archivable_prefix(seq);
+                }
+                int32_t tok = static_cast<int32_t>(tok_ptr[i]);
+                append_and_check_finish(seq, tok);
+            }
         }
+        if (chunked_prefill_size_ > 0) {
+            prefill_chunks_executed_ += n;
+        }
+        last_step_was_prefill_ = true;
         compact_finished_from_running();
         last_prefill_batch_.clear();
+        last_prefill_end_pos_.clear();
+        last_prefill_is_final_.clear();
         prepacked_valid_ = false;
     }
 
@@ -1001,6 +1116,10 @@ public:
         spec_verify_steps_ += 1;
         spec_proposed_tokens_ += total_proposed;
         spec_accepted_tokens_ += total_accepted;
+        if (chunked_prefill_size_ > 0 && !waiting_.empty() && seqs_[waiting_.front()].blocks_allocated) {
+            interleaved_decode_steps_ += 1;
+        }
+        last_step_was_prefill_ = false;
         last_spec_drafts_.clear();
         compact_finished_from_running();
         prepacked_valid_ = false;
@@ -1134,6 +1253,12 @@ private:
     std::vector<int32_t> running_;
     std::vector<int32_t> completed_seq_ids_;
     std::vector<int32_t> last_prefill_batch_;
+    std::vector<int32_t> last_prefill_end_pos_;
+    std::vector<bool> last_prefill_is_final_;
+    int32_t chunked_prefill_size_ = 0;
+    bool last_step_was_prefill_ = false;
+    int64_t prefill_chunks_executed_ = 0;
+    int64_t interleaved_decode_steps_ = 0;
     int64_t next_seq_id_ = 0;
     int32_t last_decode_count_ = 0;
     bool last_decode_special_sampler_ = false;
@@ -1353,6 +1478,10 @@ private:
 
     py::tuple commit_decode_raw(const int64_t* tok_ptr, int64_t* next_in_ids) {
         int32_t n = last_decode_count_;
+        if (chunked_prefill_size_ > 0 && !waiting_.empty() && seqs_[waiting_.front()].blocks_allocated) {
+            interleaved_decode_steps_ += 1;
+        }
+        last_step_was_prefill_ = false;
         bool any_finished = false;
         for (int32_t i = 0; i < n; ++i) {
             FastSeq& seq = seqs_[running_[i]];
@@ -1467,6 +1596,9 @@ private:
     }
 
     std::pair<int32_t, int32_t> estimate_admission(const FastSeq& seq) const {
+        if (seq.blocks_allocated) {
+            return {seq.num_cached_tokens, 0};
+        }
         int32_t len = seq.num_tokens();
         int32_t total_blks = seq.num_blocks(block_size_);
         int32_t max_reusable_blks = (len <= 1) ? 0 : ((len - 1) / block_size_);
@@ -1484,9 +1616,33 @@ private:
         return {reusable_blks * block_size_, total_blks - live_blks};
     }
 
-    void allocate_sequence_blocks(FastSeq& seq) {
+    void register_completed_prompt_blocks_up_to(FastSeq& seq, int32_t computed_tokens) {
+        int32_t max_hashable = std::min(
+            computed_tokens / block_size_,
+            (seq.num_prompt_tokens <= 1) ? 0 : ((seq.num_prompt_tokens - 1) / block_size_)
+        );
+        for (int32_t b = seq.hashed_prompt_blocks; b < max_hashable; ++b) {
+            if (b < 0 || b >= static_cast<int32_t>(seq.block_table.size())) break;
+            int32_t blk = seq.block_table[b];
+            if (block_hashes_[blk] == 0ULL) {
+                uint64_t prev_h = (b == 0) ? 0ULL : block_hashes_[seq.block_table[b - 1]];
+                const int32_t* ptr = seq.token_ids.data() + b * block_size_;
+                uint64_t h = hash_block_tokens(ptr, block_size_, prev_h);
+                register_block_hash(blk, h, ptr);
+            }
+        }
+        if (max_hashable > seq.hashed_prompt_blocks) {
+            seq.hashed_prompt_blocks = max_hashable;
+        }
+    }
+
+    void allocate_sequence_blocks(FastSeq& seq, bool defer_uncomputed_hashes = false) {
+        if (seq.blocks_allocated) {
+            return;
+        }
         seq.block_table.clear();
         seq.num_cached_tokens = 0;
+        seq.hashed_prompt_blocks = 0;
         int32_t len = seq.num_tokens();
         int32_t total_blks = seq.num_blocks(block_size_);
         int32_t max_cached_blks = (len <= 1) ? 0 : ((len - 1) / block_size_);
@@ -1504,8 +1660,12 @@ private:
             if (blk < 0) {
                 cache_miss = true;
                 blk = allocate_fresh_block();
+                if (!defer_uncomputed_hashes && h != 0ULL) {
+                    register_block_hash(blk, h, ptr);
+                }
             } else {
                 seq.num_cached_tokens += block_size_;
+                seq.hashed_prompt_blocks = i + 1;
                 if (in_use_[blk]) {
                     ref_counts_[blk] += 1;
                 } else {
@@ -1513,12 +1673,13 @@ private:
                     ref_counts_[blk] = 1;
                     in_use_[blk] = 1;
                 }
-            }
-            if (h != 0ULL) {
-                register_block_hash(blk, h, ptr);
+                if (h != 0ULL) {
+                    register_block_hash(blk, h, ptr);
+                }
             }
             seq.block_table.push_back(blk);
         }
+        seq.blocks_allocated = true;
     }
 
     void deallocate_sequence_blocks(FastSeq& seq) {
@@ -1533,6 +1694,8 @@ private:
         }
         seq.block_table.clear();
         seq.num_cached_tokens = 0;
+        seq.hashed_prompt_blocks = 0;
+        seq.blocks_allocated = false;
     }
 
     void maybe_register_archivable_prefix(const FastSeq& seq) {
@@ -1743,6 +1906,9 @@ PYBIND11_MODULE(hayate_fast_scheduler_ext, m) {
         .def("unregister_latent_slot", &hayate::HayateFastSchedulerCore::unregister_latent_slot)
         .def("set_auto_archive_policy", &hayate::HayateFastSchedulerCore::set_auto_archive_policy,
              py::arg("enabled"), py::arg("min_prefix_tokens") = 1024, py::arg("keep_tail_tokens") = 32)
+        .def("set_chunked_prefill_size", &hayate::HayateFastSchedulerCore::set_chunked_prefill_size)
+        .def("get_chunked_prefill_size", &hayate::HayateFastSchedulerCore::get_chunked_prefill_size)
+        .def("get_chunked_prefill_stats", &hayate::HayateFastSchedulerCore::get_chunked_prefill_stats)
         .def("has_live_l1_prefix", &hayate::HayateFastSchedulerCore::has_live_l1_prefix)
         .def("add_request", &hayate::HayateFastSchedulerCore::add_request,
              py::arg("raw_prompt"),
@@ -1778,6 +1944,7 @@ PYBIND11_MODULE(hayate_fast_scheduler_ext, m) {
         .def("peek_eviction_victims_before_prefill", &hayate::HayateFastSchedulerCore::peek_eviction_victims_before_prefill)
         .def("should_schedule_prefill", &hayate::HayateFastSchedulerCore::should_schedule_prefill)
         .def("schedule_prefill_and_pack", &hayate::HayateFastSchedulerCore::schedule_prefill_and_pack)
+        .def("commit_incomplete_prefill_chunks", &hayate::HayateFastSchedulerCore::commit_incomplete_prefill_chunks)
         .def("commit_prefill_tokens", &hayate::HayateFastSchedulerCore::commit_prefill_tokens)
         .def("pack_decode_step", &hayate::HayateFastSchedulerCore::pack_decode_step)
         .def("pack_decode_step_bound", &hayate::HayateFastSchedulerCore::pack_decode_step_bound)

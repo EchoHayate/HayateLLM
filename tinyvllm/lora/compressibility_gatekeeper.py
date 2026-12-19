@@ -68,6 +68,50 @@ class Stage3KLCircuitDecision:
 
 
 @torch.no_grad()
+def compute_chunked_lm_head_surprisal_nats(
+    hidden_states: torch.Tensor,
+    lm_head_weight: torch.Tensor,
+    token_ids: torch.Tensor,
+    *,
+    lm_head_bias: torch.Tensor | None = None,
+    prev_last_hidden: torch.Tensor | None = None,
+    chunk_size: int = 512,
+) -> torch.Tensor:
+    """Compute exact per-token self-information -ln P(x_t | x_<t) in bounded O(chunk_size * V) memory.
+
+    Eliminates the ~10 GiB full-sequence [32768, 151936] logits allocation during online prefill,
+    and supports seamless boundary stitching across Chunked Prefill steps via `prev_last_hidden`.
+    """
+    h = hidden_states.reshape(-1, hidden_states.shape[-1])
+    toks = token_ids.reshape(-1).to(device=h.device, dtype=torch.long)
+    if h.shape[0] != toks.shape[0]:
+        raise ValueError(f"hidden_states rows ({h.shape[0]}) != token_ids len ({toks.shape[0]})")
+
+    if prev_last_hidden is not None:
+        p_h = prev_last_hidden.reshape(1, h.shape[-1]).to(device=h.device, dtype=h.dtype)
+        pred_h = torch.cat([p_h, h[:-1]], dim=0)
+        targets = toks
+    else:
+        if h.shape[0] <= 1:
+            return torch.empty((0,), device=h.device, dtype=torch.float32)
+        pred_h = h[:-1]
+        targets = toks[1:]
+
+    total = int(pred_h.shape[0])
+    step = max(1, int(chunk_size))
+    out = torch.empty((total,), device=h.device, dtype=torch.float32)
+    w = lm_head_weight.to(device=h.device)
+    b = lm_head_bias.to(device=h.device) if lm_head_bias is not None else None
+
+    for start in range(0, total, step):
+        end = min(total, start + step)
+        logits_tile = F.linear(pred_h[start:end].to(dtype=w.dtype), w, b).float()
+        out[start:end] = F.cross_entropy(logits_tile, targets[start:end], reduction="none")
+        del logits_tile
+    return out
+
+
+@torch.no_grad()
 def diagnose_stage1_self_information_route(
     token_surprises_nats: torch.Tensor | None = None,
     *,

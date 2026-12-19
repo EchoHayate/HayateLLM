@@ -213,6 +213,7 @@ class Config:
     latent_dir_max_segments_per_slot: int = 12          # 单槽位最大分段字典数（单字典场景传 1 可省去全部辅助段预留显存）
     max_kvcache_blocks: int = 0                         # >0 时显式限制单实例最大 L1 KV 块数（用于单卡多模型实例精确混部配额）
     cpp_fast_scheduler: bool = True                     # 启用 C++17 原生分页调度器 + 锁页 Arena + 多序列 CUDA Graph 重叠步进
+    chunked_prefill_size: int = 0                       # >0 时启用在线分块预填充（如 2048），长 Prefill 自动切块并与活跃 Decode 交替步进消除 ITL 卡顿
 
     # 在默认的构造函数之后自动启用，用于补充缺少的初始化逻辑
     def __post_init__(self):
@@ -1177,3 +1178,5 @@ class Config:
                 raise ValueError(f"{lat_name} must be a positive integer")
         if not isinstance(self.cpp_fast_scheduler, bool):
             raise ValueError("cpp_fast_scheduler must be a boolean")
+        if isinstance(self.chunked_prefill_size, bool) or not isinstance(self.chunked_prefill_size, int) or self.chunked_prefill_size < 0:
+            raise ValueError("chunked_prefill_size must be a non-negative integer")

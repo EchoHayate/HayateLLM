@@ -81,6 +81,10 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 | **`B = 32` 并发（16 租户未爆显存舒适区）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **877.7** / 1,297.1 ms<br>1,146.2 ms | 101.69 / 79.15 ms/步<br>**74.73 ms/步** | 297.0 / 360.9<br>**385.1** | **`HayateLLM` 并发 `TPOT` 与吞吐双赢** |
 | **`B = 32` 并发（48 活跃租户真实并发）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 78,118 / 65,875 ms<br>**1,229.3 ms** | —<br>**116.85 ms/步** | 45.2 / 53.2<br>**254.9** *(`B=128` 达 `401.6`)* | **`HayateLLM` 首字快 `53.6×–63.5×`** |
 
+5. **模型架构与硬件代际边界（`70B+ GQA` vs `DeepSeek MLA`、`A100` vs `H100 / RDMA` 内存池）**：
+   - **主流 `GQA` 大模型更刚需，但原生 `MLA` 红利缩水**：在 80 层 `Qwen2.5-72B` 等 GQA 大模型上，单条 32K BF16/FP8 KV 高达 `10 GiB / 5 GiB`（比 8B 膨胀 `2.2×`），`TP=4` 零额外通信薄目录与参数化缓存在大模型多租户场景收益更显著（`BBH` 同批快 `4.02×`）；反之，像 `DeepSeek-V2/V3` 这类预训练阶段已将 KV 压入 `512` 维潜向量的 `MLA` 架构，事后 SVD 的额外压缩空间会收窄至 `~1.5×–2×`。
+   - **硬件代际**：当前 GPU 实测均基于 `NVIDIA A100 80GB PCIe`（PCIe 4.0）；在具备原生 FP8 Tensor Core、PCIe 5.0 或专属 TB 级 RDMA 远端内存池（如 `Mooncake`）的 `H100 SXM` 集群上，低复用（`K <= 5`）场景下原生 FP8 / RDMA 卸载与本方案的差距会相应收窄。
+
 ---
 
 ## Quickstart（快速开始）
@@ -106,9 +110,11 @@ python example.py --model Qwen/Qwen3-8B --demo latent-archive
 - **高密度数字手册、长篇论文与多轮工程文档 → 免解压 `INT8` 分页薄目录 + 双弹性权重字典池（`PagedSharedLatentDirectoryPool`）**：将 `RoPE(-T)` 预折叠进各段字典权重 $W_K, W_V$，显存仅驻留 1 字节 `INT8` 分页坐标块 $Z_K, Z_V$（`32K` 压缩 `18.8×`），通过按层组缓存 cuBLAS + 单趟在线 Softmax Prefill 与 Ragged Split-K `INT8` Triton 解码核在 `CUDA Graph` 内直查；流式追加新段仅需 `~55 ms` 旋转旧字典。
 - **跨入自进化的信息论边界**：单段纯压缩受数据处理不等式约束（上限 `<=` 原文 Full KV）；唯有引入 **`Pass@K` 沙箱验真筛选** 或 **超窗口持续经验累积** 注入额外信息比特时，参数化权重才能突破单次长提示词上限。
 
-[C++17 原生调度器](tinyvllm/csrc/hayate_fast_scheduler.cpp) ·
+[C++17 原生调度与分块预填充](tinyvllm/csrc/hayate_fast_scheduler.cpp) ·
+[原生 Qwen3-MoE 与 FP8 加载](tinyvllm/models/qwen3_moe.py) ·
 [在线流式引擎与 OpenAI 服务](tinyvllm/entrypoints/openai_server.py) ·
-[L1 免前向驱逐归档器](tinyvllm/lora/l1_eviction_archiver.py) ·
+[TP 多卡免前向驱逐归档器](tinyvllm/lora/l1_eviction_archiver.py) ·
+[三关全自动守门员](tinyvllm/lora/compressibility_gatekeeper.py) ·
 [多槽位 LoRA 池](tinyvllm/lora/prefix_lora_manager.py) ·
 [分页薄目录与流式增量更新](tinyvllm/lora/latent_index_weight_cache.py) ·
 [分级缓存与前瞻换页](tinyvllm/lora/hierarchical_cache.py) ·

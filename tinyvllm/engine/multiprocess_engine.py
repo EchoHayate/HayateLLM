@@ -57,6 +57,7 @@ def _engine_core_worker_main(
         if cpp_eng is not None:
             cpp_eng.core.abort_request(int(sid))
             getattr(cpp_eng, "_active_fsm_map", {}).pop(int(sid), None)
+            getattr(cpp_eng, "_stage1_chunk_acc", {}).pop(int(sid), None)
 
     def _step_once() -> list[tuple[int, int, bool]]:
         cpp_eng = getattr(eng, "cpp_fast_engine", None)

@@ -62,5 +62,9 @@
   - **`B=1` 单人独占整卡且对手热命中 HBM**：将 `B=1` Split-K 网格从 `(1, 1, 16) = 16` 块（85% SM 闲置）升级为 `(1, 2, 64) = 128` 块 + 跨 36 层 L2 热暂存复用后，单流 `TPOT` 从 `24.01 ms/词` 压低至 **`18.26 ms/词`（`52.3 tok/s`，`+30.0%`）**，`TTFT = 127.85 ms`，距原生融合 `FlashInfer FP8`（`TPOT 13.65 ms/词`、`TTFT 47.7–57.1 ms`）仅剩 `4.6 ms/词` 字典投影差；
   - **`B=1` 活跃租户 >23 个触发换出**：`HayateLLM` `TTFT` 稳在 **`127.85 ms`**，比 `vLLM FP8`（`4,126.5 ms`）和 `SGLang FP8`（`5,236.5 ms`）**快 `32.3×–41.0×`**；
   - **`B=32` 多租户并发**：即使在 16 租户未爆显存舒适区，`HayateLLM` 每步 `TPOT`（**`74.73 ms`**）也反超 `vLLM FP8`（`79.15 ms`）与 `SGLang FP8`（`101.69 ms`）；到 48 租户并发时，整批首字延时 `TTFT` 从对手的 `65.9–78.1s` 压至 **`1.23s`（快 `53.6×–63.5×`）**。
-- **开源生产工程收官**：新增 GitHub Actions 全量单测与死链检查 CI（[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)），并在 `openai_server.py` 实现客户端 TCP EOF 断连毫秒级 `abort_request` 块回收与 `/metrics` 指标暴露。
+- **开源生产工程收官**：
+  1. 打通多卡 **`TP=2/4/8` 在线自动 `L1 → L2 → L0` 驱逐归档与跨进程槽位同步唤醒**（消除早期 `world_size == 1` 限制）；
+  2. 在 C++17 调度器实现 **`Chunked Prefill`（`--chunked-prefill-size 2048`）** 乒乓交替步进，长文冷请求插入时不再阻塞在线流式 Decode 用户，且逐词输出 100% 无损对齐；
+  3. 实现 **`512` 词分块零 OOM 的第一关自信息熵在线计算**（`compute_chunked_lm_head_surprisal_nats`，支持跨分块隐状态无缝拼接），打通在线 Prefill 实时三关全闭环；
+  4. 原生引擎新增 **`Qwen3MoeForCausalLM` 稀疏 MoE 架构**（静态图安全 3D `index_select + bmm` + 大批量专家分组 GEMM）与社区 **`FP8 (E4M3)` 权重自动反量化加载**（支持标量、逐通道与 `128×128` 二维块缩放），并补齐 CPU/macOS 跨平台无 Triton/FlashAttention 自动回退与 GitHub Actions 78 项单测绿灯 CI（[`test_tp_auto_archive_chunked_prefill_and_moe.py`](../../tools/test_tp_auto_archive_chunked_prefill_and_moe.py)）。
 - **脚本与回执**：[`auto_gearbox_and_latency_vs_vllm_sglang.py`](../../experiments/hierarchical_cache_bench/auto_gearbox_and_latency_vs_vllm_sglang.py) · [`auto-gearbox-and-3way-latency-ttft-tpot-report.json`](../../artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)

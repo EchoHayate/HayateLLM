@@ -157,6 +157,10 @@ class CppFastDecodeEngine:
         self.pinned_sampled = torch.zeros((self.max_bs,), dtype=torch.int64, pin_memory=pin)
         self.pinned_spec_sampled = torch.zeros((max(128, self.max_bs * 17),), dtype=torch.int64, pin_memory=pin)
         self._active_fsm_map: dict[int, list] = {}
+        self._stage1_chunk_acc: dict[int, list] = {}
+        chunk_sz = int(getattr(self.config, "chunked_prefill_size", 0) or 0)
+        if chunk_sz > 0:
+            self.core.set_chunked_prefill_size(chunk_sz)
 
         self.pref_i64 = torch.zeros((2, self.max_batched_tokens), dtype=torch.int64, pin_memory=pin)
         self.pref_cu_i32 = torch.zeros((2, self.max_bs + 1), dtype=torch.int32, pin_memory=pin)
@@ -369,26 +373,75 @@ class CppFastDecodeEngine:
             or (getattr(m_cfg, "rope_scaling", None) or {}).get("rope_theta", 1000000.0)
         )
         for vic in victims:
-            archiver.archive_victim_from_kv_cache(
-                key=str(vic["key"]),
-                prefix_tokens=list(vic["prefix_tokens"]),
-                block_ids=list(vic["block_ids"]),
-                num_tokens=int(vic["num_tokens"]),
-                kv_cache=self.runner.kv_cache,
-                model=self.runner.model,
-                num_q_heads=n_q,
-                rope_theta=rope_theta,
-            )
+            if self.world_size > 1:
+                if archiver.adaptive_svd_gate or archiver.enable_kl_circuit_breaker:
+                    ent = archiver.archive_victim_from_kv_cache(
+                        key=str(vic["key"]),
+                        prefix_tokens=list(vic["prefix_tokens"]),
+                        block_ids=list(vic["block_ids"]),
+                        num_tokens=int(vic["num_tokens"]),
+                        kv_cache=self.runner.kv_cache,
+                        model=self.runner.model,
+                        num_q_heads=n_q,
+                        rope_theta=rope_theta,
+                    )
+                    if ent is not None:
+                        self.runner.call(
+                            "tp_parallel_archive_victim",
+                            str(vic["key"]),
+                            [int(t) for t in vic["prefix_tokens"]],
+                            [int(b) for b in vic["block_ids"]],
+                            int(vic["num_tokens"]),
+                            int(n_q),
+                            float(rope_theta),
+                            int(ent.segment_tokens_used),
+                            True,
+                        )
+                else:
+                    self.runner.call(
+                        "tp_parallel_archive_victim",
+                        str(vic["key"]),
+                        [int(t) for t in vic["prefix_tokens"]],
+                        [int(b) for b in vic["block_ids"]],
+                        int(vic["num_tokens"]),
+                        int(n_q),
+                        float(rope_theta),
+                        int(archiver.segment_tokens),
+                        False,
+                    )
+            else:
+                archiver.archive_victim_from_kv_cache(
+                    key=str(vic["key"]),
+                    prefix_tokens=list(vic["prefix_tokens"]),
+                    block_ids=list(vic["block_ids"]),
+                    num_tokens=int(vic["num_tokens"]),
+                    kv_cache=self.runner.kv_cache,
+                    model=self.runner.model,
+                    num_q_heads=n_q,
+                    rope_theta=rope_theta,
+                )
 
     def _reap_and_trigger_background_archives(self, *, force_flush_if_tight: bool = False) -> None:
         archiver = getattr(self.engine, "l1_eviction_archiver", None)
         if archiver is None or not getattr(archiver, "async_background", False):
             return
-        for blks in archiver.drain_completed_unpins():
-            self.core.unpin_archived_blocks(blks)
-        if force_flush_if_tight and self.core.num_waiting() > 0 and not self.core.should_schedule_prefill():
-            for blks in archiver.flush_background_archives():
+        if self.world_size > 1:
+            # In TP mode, flush worker background archives cleanly when tight; use parallel deterministic archival
+            for blks in archiver.drain_completed_unpins():
+                if self.runner is not None:
+                    self.runner.call("tp_flush_bg_archives")
                 self.core.unpin_archived_blocks(blks)
+            if force_flush_if_tight and self.core.num_waiting() > 0 and not self.core.should_schedule_prefill():
+                unpins = archiver.flush_background_archives()
+                self.runner.call("tp_flush_bg_archives")
+                for blks in unpins:
+                    self.core.unpin_archived_blocks(blks)
+        else:
+            for blks in archiver.drain_completed_unpins():
+                self.core.unpin_archived_blocks(blks)
+            if force_flush_if_tight and self.core.num_waiting() > 0 and not self.core.should_schedule_prefill():
+                for blks in archiver.flush_background_archives():
+                    self.core.unpin_archived_blocks(blks)
         bg_victims = self.core.pop_and_pin_high_watermark_victims(archiver.high_watermark_ratio, 1)
         if bg_victims:
             hf_cfg = self.config.hf_config
@@ -399,16 +452,33 @@ class CppFastDecodeEngine:
                 or (getattr(m_cfg, "rope_scaling", None) or {}).get("rope_theta", 1000000.0)
             )
             for vic in bg_victims:
-                archiver.submit_async_background_victim(
-                    key=str(vic["key"]),
-                    prefix_tokens=list(vic["prefix_tokens"]),
-                    block_ids=list(vic["block_ids"]),
-                    num_tokens=int(vic["num_tokens"]),
-                    kv_cache=self.runner.kv_cache,
-                    model=self.runner.model,
-                    num_q_heads=n_q,
-                    rope_theta=rope_theta,
-                )
+                if self.world_size > 1:
+                    if archiver.adaptive_svd_gate or archiver.enable_kl_circuit_breaker:
+                        # Gatekeeper-enabled TP path: deterministic Rank-0 gate decision + parallel worker archive
+                        self._archive_eviction_victims([vic])
+                        self.core.unpin_archived_blocks([int(b) for b in vic["block_ids"]])
+                    else:
+                        self.runner.call(
+                            "tp_submit_async_bg_victim",
+                            str(vic["key"]),
+                            [int(t) for t in vic["prefix_tokens"]],
+                            [int(b) for b in vic["block_ids"]],
+                            int(vic["num_tokens"]),
+                            int(n_q),
+                            float(rope_theta),
+                            int(archiver.segment_tokens),
+                        )
+                else:
+                    archiver.submit_async_background_victim(
+                        key=str(vic["key"]),
+                        prefix_tokens=list(vic["prefix_tokens"]),
+                        block_ids=list(vic["block_ids"]),
+                        num_tokens=int(vic["num_tokens"]),
+                        kv_cache=self.runner.kv_cache,
+                        model=self.runner.model,
+                        num_q_heads=n_q,
+                        rope_theta=rope_theta,
+                    )
 
     def _apply_structured_fsm_masks(self, logits: torch.Tensor, seq_ids: list[int]) -> None:
         if not self._active_fsm_map or not seq_ids:
@@ -470,7 +540,7 @@ class CppFastDecodeEngine:
     @torch.inference_mode()
     def _execute_prefill_step(self) -> int:
         archiver = getattr(self.engine, "l1_eviction_archiver", None)
-        if archiver is not None and self.world_size == 1:
+        if archiver is not None:
             self._reap_and_trigger_background_archives(force_flush_if_tight=True)
             victims = self.core.peek_eviction_victims_before_prefill()
             if victims:
@@ -493,6 +563,9 @@ class CppFastDecodeEngine:
         has_pref_cache = bool(meta["has_prefix_cache"])
         any_lat = bool(meta["any_lat_slot"])
         any_lora = bool(meta["any_lora_slot"])
+        any_final = bool(meta.get("any_final", True))
+        final_mask = [bool(x) for x in meta.get("final_mask", [True] * bsz)]
+        seq_ids_batch = [int(x) for x in meta.get("seq_ids", ())]
         lat_seq_slots = tuple(int(s) for s in meta["latent_seq_slots"]) if any_lat else ()
 
         if self.world_size > 1:
@@ -515,7 +588,11 @@ class CppFastDecodeEngine:
                 any_lat,
                 lat_seq_slots,
                 lora_meta,
+                not any_final,
             )
+            if not any_final:
+                self.core.commit_incomplete_prefill_chunks()
+                return total_q
             next_toks = self._sample_prefill_logits(logits, meta)
         else:
             pref_i64_gpu = self.pref_i64[:, :total_q].to(device=self.device, non_blocking=True)
@@ -550,6 +627,24 @@ class CppFastDecodeEngine:
                 latent_dir_has_active=any_lat,
             )
             hidden = self.runner.model(pref_i64_gpu[0], pref_i64_gpu[1])
+            if (
+                archiver is not None
+                and getattr(archiver, "enable_online_stage1_gate", False)
+                and hasattr(self.runner.model, "lm_head")
+                and getattr(self.runner.model.lm_head, "weight", None) is not None
+            ):
+                self._collect_chunked_stage1_surprisal(
+                    archiver=archiver,
+                    hidden=hidden,
+                    pref_toks_gpu=pref_i64_gpu[0],
+                    seq_ids_batch=seq_ids_batch,
+                    final_mask=final_mask,
+                    lat_seq_slots=lat_seq_slots,
+                )
+            if not any_final:
+                reset_context()
+                self.core.commit_incomplete_prefill_chunks()
+                return total_q
             logits = self.runner.model.compute_logits(hidden)
             next_toks = self._sample_prefill_logits(logits, meta)
             reset_context()
@@ -558,10 +653,80 @@ class CppFastDecodeEngine:
         if self.is_cuda:
             self.done_event.record()
             self.done_event.synchronize()
-        if self._active_fsm_map:
-            self._advance_structured_fsm_states(list(meta.get("seq_ids", ())), self.pinned_sampled[:bsz])
+        if self._active_fsm_map and seq_ids_batch:
+            fin_sids = [sid for sid, is_f in zip(seq_ids_batch, final_mask) if is_f]
+            if fin_sids:
+                fin_toks = torch.tensor(
+                    [int(self.pinned_sampled[i].item()) for i, is_f in enumerate(final_mask) if is_f],
+                    dtype=torch.int64,
+                )
+                self._advance_structured_fsm_states(fin_sids, fin_toks)
         self.core.commit_prefill_tokens(self.pinned_sampled)
         return total_q
+
+    @torch.no_grad()
+    def _collect_chunked_stage1_surprisal(
+        self,
+        *,
+        archiver,
+        hidden: torch.Tensor,
+        pref_toks_gpu: torch.Tensor,
+        seq_ids_batch: list[int],
+        final_mask: list[bool],
+        lat_seq_slots: tuple[int, ...],
+    ) -> None:
+        from tinyvllm.lora.compressibility_gatekeeper import compute_chunked_lm_head_surprisal_nats
+
+        lm_head = self.runner.model.lm_head
+        w = lm_head.weight
+        b = getattr(lm_head, "bias", None)
+        for bi, sid in enumerate(seq_ids_batch):
+            if lat_seq_slots and int(lat_seq_slots[bi]) > 0:
+                continue
+            q_s = int(self.pref_cu_i32[0, bi].item())
+            q_e = int(self.pref_cu_i32[0, bi + 1].item())
+            k_e = int(self.pref_cu_i32[1, bi + 1].item())
+            is_f = final_mask[bi]
+            # Fast-skip short single-step prompts below min_archive_tokens (0.00 ms overhead!)
+            if is_f and (sid not in self._stage1_chunk_acc) and k_e < archiver.min_archive_tokens:
+                continue
+            if q_e <= q_s:
+                continue
+            acc = self._stage1_chunk_acc.get(sid)
+            prev_h = acc[2] if acc is not None else None
+            # Only stitch when no skipped APC gap exists at start of first chunk
+            if acc is None and q_e != k_e:
+                # APC partial cache hit: evaluate surprisal on the uncached suffix chunk
+                prev_h = None
+            surp = compute_chunked_lm_head_surprisal_nats(
+                hidden[q_s:q_e],
+                w,
+                pref_toks_gpu[q_s:q_e],
+                lm_head_bias=b,
+                prev_last_hidden=prev_h,
+                chunk_size=512,
+            )
+            chunk_toks = [int(t) for t in self.pref_i64[0, q_s:q_e].tolist()]
+            if is_f and acc is None:
+                if k_e >= archiver.min_archive_tokens and q_e == k_e:
+                    archiver.record_online_prefill_surprisal(
+                        chunk_toks, surp, block_size=self.block_size
+                    )
+            else:
+                if acc is None:
+                    acc = [[], [], None]
+                    self._stage1_chunk_acc[sid] = acc
+                acc[0].extend(chunk_toks)
+                if surp.numel() > 0:
+                    acc[1].append(surp.detach().cpu())
+                acc[2] = hidden[q_e - 1 : q_e].detach().clone()
+                if is_f:
+                    self._stage1_chunk_acc.pop(sid, None)
+                    if len(acc[0]) >= archiver.min_archive_tokens and acc[1]:
+                        full_surp = torch.cat(acc[1], dim=0)
+                        archiver.record_online_prefill_surprisal(
+                            acc[0], full_surp, block_size=self.block_size
+                        )
 
     @torch.inference_mode()
     def _try_execute_speculative_step(self) -> int:
@@ -733,16 +898,55 @@ class CppFastDecodeEngine:
         par_slot = int(getattr(sp, "lora_parent_slot_id", 0))
         max_pos = int(getattr(sp, "lora_max_pos", 2147483647))
 
-        if archiver is not None and self.world_size == 1 and lat_slot == 0 and lora_slot == 0 and par_slot == 0:
-            toks, promoted_slot = archiver.match_and_promote_if_needed(
-                toks,
-                model=self.runner.model,
-                has_live_l1_fn=self.core.has_live_l1_prefix,
-                on_slot_evicted_fn=self.core.unregister_latent_slot,
-                on_graph_expand_fn=self.capture_fused_decode_graphs,
-            )
-            if promoted_slot > 0:
-                lat_slot = promoted_slot
+        if archiver is not None and lat_slot == 0 and lora_slot == 0 and par_slot == 0:
+            if self.world_size > 1:
+                evicted_box = [0]
+                bound_box = [False]
+                expand_box = [False]
+
+                def _on_evict(s_old: int) -> None:
+                    evicted_box[0] = int(s_old)
+                    self.core.unregister_latent_slot(int(s_old))
+
+                def _on_bound(_s_new: int, _pref_toks: list[int]) -> None:
+                    bound_box[0] = True
+
+                def _on_expand() -> None:
+                    expand_box[0] = True
+
+                toks, promoted_slot = archiver.match_and_promote_if_needed(
+                    toks,
+                    model=self.runner.model,
+                    has_live_l1_fn=self.core.has_live_l1_prefix,
+                    on_slot_bound_fn=_on_bound,
+                    on_slot_evicted_fn=_on_evict,
+                    on_graph_expand_fn=_on_expand,
+                )
+                if promoted_slot > 0:
+                    lat_slot = promoted_slot
+                    if bound_box[0]:
+                        matched_key = archiver._l0_lru_slots.get(int(promoted_slot), "")
+                        d_pools = getattr(self.runner.model, "_paged_latent_dir_pools", [])
+                        new_c_max = int(d_pools[0]._graph_captured_c_max) if d_pools else 1
+                        self.runner.call(
+                            "tp_sync_slot_wakeup",
+                            str(matched_key),
+                            int(promoted_slot),
+                            int(evicted_box[0]),
+                            int(new_c_max),
+                        )
+                        if expand_box[0]:
+                            self.capture_fused_decode_graphs()
+            else:
+                toks, promoted_slot = archiver.match_and_promote_if_needed(
+                    toks,
+                    model=self.runner.model,
+                    has_live_l1_fn=self.core.has_live_l1_prefix,
+                    on_slot_evicted_fn=self.core.unregister_latent_slot,
+                    on_graph_expand_fn=self.capture_fused_decode_graphs,
+                )
+                if promoted_slot > 0:
+                    lat_slot = promoted_slot
 
         stop_ids = [int(x) for x in (getattr(sp, "stop_token_ids", None) or ())]
         seed_val = getattr(sp, "seed", None)
@@ -803,7 +1007,7 @@ class CppFastDecodeEngine:
 
         self.sync_registry_from_engine()
         archiver = getattr(self.engine, "l1_eviction_archiver", None)
-        if archiver is not None and self.world_size == 1:
+        if archiver is not None:
             self.core.set_auto_archive_policy(
                 True,
                 archiver.min_archive_tokens,
@@ -916,7 +1120,7 @@ class CppFastDecodeEngine:
         self.core.set_streaming_enabled(True)
         self.sync_registry_from_engine()
         archiver = getattr(self.engine, "l1_eviction_archiver", None)
-        if archiver is not None and self.world_size == 1:
+        if archiver is not None:
             self.core.set_auto_archive_policy(
                 True,
                 archiver.min_archive_tokens,
@@ -929,8 +1133,7 @@ class CppFastDecodeEngine:
         """Execute one continuous-batching step (admitting newly arrived waiting requests or stepping decode)
         and return [(seq_id, token_id, is_finished), ...] emitted on this step."""
         self.core.set_streaming_enabled(True)
-        if self.world_size == 1:
-            self._reap_and_trigger_background_archives()
+        self._reap_and_trigger_background_archives()
         if self.core.is_finished():
             return []
 

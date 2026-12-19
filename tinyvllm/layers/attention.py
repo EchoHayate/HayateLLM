@@ -1,12 +1,240 @@
 from dataclasses import dataclass
+import math
 
 import torch
 from torch import nn
-import triton
-import triton.language as tl
-from triton.language.extra import libdevice
+import torch.nn.functional as F
 
-from flash_attn import flash_attn_varlen_func, flash_attn_with_kvcache
+try:
+    import triton
+    import triton.language as tl
+    from triton.language.extra import libdevice
+
+    _HAS_TRITON = True
+except ImportError:  # pragma: no cover - CPU / macOS fallback
+    _HAS_TRITON = False
+
+    class _DummyTriton:
+        @staticmethod
+        def jit(fn):
+            return fn
+
+    class _DummyTL:
+        constexpr = int
+
+    triton = _DummyTriton()  # type: ignore[assignment]
+    tl = _DummyTL()  # type: ignore[assignment]
+    libdevice = None  # type: ignore[assignment]
+
+try:
+    from flash_attn import (
+        flash_attn_varlen_func as _cuda_flash_attn_varlen_func,
+        flash_attn_with_kvcache as _cuda_flash_attn_with_kvcache,
+    )
+
+    _HAS_FLASH_ATTN = True
+except ImportError:  # pragma: no cover - CPU / macOS fallback
+    _cuda_flash_attn_varlen_func = None
+    _cuda_flash_attn_with_kvcache = None
+    _HAS_FLASH_ATTN = False
+
+
+def _repeat_kv_heads(kv: torch.Tensor, num_q_heads: int) -> torch.Tensor:
+    # kv: [T, H_kv, D] -> [T, H_q, D]
+    n_kv = int(kv.shape[1])
+    if n_kv == num_q_heads:
+        return kv
+    rep = num_q_heads // n_kv
+    return kv.repeat_interleave(rep, dim=1)
+
+
+def _cpu_or_sdpa_varlen_attn(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    *,
+    cu_seqlens_q: torch.Tensor,
+    cu_seqlens_k: torch.Tensor,
+    softmax_scale: float | None = None,
+    causal: bool = True,
+    block_table: torch.Tensor | None = None,
+    return_attn_probs: bool = False,
+):
+    total_q, n_q, h_dim = [int(x) for x in q.shape]
+    scale = float(softmax_scale if softmax_scale is not None else (h_dim ** -0.5))
+    bsz = int(cu_seqlens_q.numel()) - 1
+    out = torch.empty_like(q)
+    lse_out = torch.empty((n_q, total_q), device=q.device, dtype=torch.float32) if return_attn_probs else None
+
+    for b in range(bsz):
+        qs = int(cu_seqlens_q[b].item())
+        qe = int(cu_seqlens_q[b + 1].item())
+        sq = qe - qs
+        if sq <= 0:
+            continue
+        if block_table is not None:
+            sk = int(cu_seqlens_k[b + 1].item()) - int(cu_seqlens_k[b].item())
+            # Note: in HayateFastSchedulerCore with prefix cache, cu_seqlens_k[b+1] - cu_seqlens_k[b] == sk
+            row_bt = block_table[b]
+            valid_blks = row_bt[row_bt >= 0].to(torch.long)
+            k_seq = k.index_select(0, valid_blks).reshape(-1, k.shape[2], h_dim)[:sk]
+            v_seq = v.index_select(0, valid_blks).reshape(-1, v.shape[2], h_dim)[:sk]
+        else:
+            ks = int(cu_seqlens_k[b].item())
+            ke = int(cu_seqlens_k[b + 1].item())
+            k_seq = k[ks:ke]
+            v_seq = v[ks:ke]
+            sk = ke - ks
+
+        qb = q[qs:qe].permute(1, 0, 2).float()  # [H_q, sq, D]
+        kb = _repeat_kv_heads(k_seq, n_q).permute(1, 0, 2).float()  # [H_q, sk, D]
+        vb = _repeat_kv_heads(v_seq, n_q).permute(1, 0, 2).float()  # [H_q, sk, D]
+        scores = torch.bmm(qb, kb.transpose(1, 2)) * scale  # [H_q, sq, sk]
+        if causal:
+            # Bottom-right aligned causal mask: query i in [0..sq) attends up to (sk - sq) + i
+            offset = sk - sq
+            q_idx = torch.arange(sq, device=q.device).unsqueeze(1) + offset
+            k_idx = torch.arange(sk, device=q.device).unsqueeze(0)
+            scores = scores.masked_fill(k_idx > q_idx, float("-inf"))
+        lse_b = torch.logsumexp(scores, dim=-1)  # [H_q, sq]
+        probs = torch.exp(scores - lse_b.unsqueeze(-1))
+        ob = torch.bmm(probs, vb).permute(1, 0, 2).to(dtype=q.dtype)
+        out[qs:qe] = ob
+        if lse_out is not None:
+            lse_out[:, qs:qe] = lse_b
+
+    if return_attn_probs:
+        return out, lse_out, None
+    return out
+
+
+def _cpu_or_sdpa_decode_with_kvcache(
+    q: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    *,
+    cache_seqlens: torch.Tensor,
+    block_table: torch.Tensor | None = None,
+    softmax_scale: float | None = None,
+    return_softmax_lse: bool = False,
+):
+    # q: [B, 1, H_q, D] (or [B, sq, H_q, D])
+    bsz, sq, n_q, h_dim = [int(x) for x in q.shape]
+    scale = float(softmax_scale if softmax_scale is not None else (h_dim ** -0.5))
+    out = torch.empty_like(q)
+    lse_out = torch.empty((bsz, n_q, sq), device=q.device, dtype=torch.float32) if return_softmax_lse else None
+
+    for b in range(bsz):
+        sk = int(cache_seqlens[b].item())
+        if sk <= 0:
+            out[b].zero_()
+            if lse_out is not None:
+                lse_out[b].fill_(float("-inf"))
+            continue
+        if block_table is not None:
+            row_bt = block_table[b]
+            valid_blks = row_bt[row_bt >= 0].to(torch.long)
+            n_need = (sk + int(k_cache.shape[1]) - 1) // int(k_cache.shape[1])
+            valid_blks = valid_blks[:n_need]
+            k_seq = k_cache.index_select(0, valid_blks).reshape(-1, k_cache.shape[2], h_dim)[:sk]
+            v_seq = v_cache.index_select(0, valid_blks).reshape(-1, v_cache.shape[2], h_dim)[:sk]
+        else:
+            k_seq = k_cache[b, :sk]
+            v_seq = v_cache[b, :sk]
+
+        qb = q[b].permute(1, 0, 2).float()  # [H_q, sq, D]
+        kb = _repeat_kv_heads(k_seq, n_q).permute(1, 0, 2).float()
+        vb = _repeat_kv_heads(v_seq, n_q).permute(1, 0, 2).float()
+        scores = torch.bmm(qb, kb.transpose(1, 2)) * scale
+        if sq > 1:
+            offset = sk - sq
+            q_idx = torch.arange(sq, device=q.device).unsqueeze(1) + offset
+            k_idx = torch.arange(sk, device=q.device).unsqueeze(0)
+            scores = scores.masked_fill(k_idx > q_idx, float("-inf"))
+        lse_b = torch.logsumexp(scores, dim=-1)  # [H_q, sq]
+        probs = torch.exp(scores - lse_b.unsqueeze(-1))
+        out[b] = torch.bmm(probs, vb).permute(1, 0, 2).to(dtype=q.dtype)
+        if lse_out is not None:
+            lse_out[b] = lse_b
+
+    if return_softmax_lse:
+        return out, lse_out
+    return out
+
+
+def flash_attn_varlen_func(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    cu_seqlens_q: torch.Tensor,
+    cu_seqlens_k: torch.Tensor,
+    max_seqlen_q: int,
+    max_seqlen_k: int,
+    softmax_scale: float | None = None,
+    causal: bool = True,
+    block_table: torch.Tensor | None = None,
+    return_attn_probs: bool = False,
+):
+    if q.is_cuda and _HAS_FLASH_ATTN and _cuda_flash_attn_varlen_func is not None:
+        return _cuda_flash_attn_varlen_func(
+            q,
+            k,
+            v,
+            cu_seqlens_q=cu_seqlens_q,
+            cu_seqlens_k=cu_seqlens_k,
+            max_seqlen_q=max_seqlen_q,
+            max_seqlen_k=max_seqlen_k,
+            softmax_scale=softmax_scale,
+            causal=causal,
+            block_table=block_table,
+            return_attn_probs=return_attn_probs,
+        )
+    return _cpu_or_sdpa_varlen_attn(
+        q,
+        k,
+        v,
+        cu_seqlens_q=cu_seqlens_q,
+        cu_seqlens_k=cu_seqlens_k,
+        softmax_scale=softmax_scale,
+        causal=causal,
+        block_table=block_table,
+        return_attn_probs=return_attn_probs,
+    )
+
+
+def flash_attn_with_kvcache(
+    q: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    cache_seqlens: torch.Tensor | None = None,
+    block_table: torch.Tensor | None = None,
+    softmax_scale: float | None = None,
+    causal: bool = True,
+    num_splits: int = 0,
+    return_softmax_lse: bool = False,
+):
+    if q.is_cuda and _HAS_FLASH_ATTN and _cuda_flash_attn_with_kvcache is not None:
+        return _cuda_flash_attn_with_kvcache(
+            q,
+            k_cache,
+            v_cache,
+            cache_seqlens=cache_seqlens,
+            block_table=block_table,
+            softmax_scale=softmax_scale,
+            causal=causal,
+            num_splits=num_splits,
+            return_softmax_lse=return_softmax_lse,
+        )
+    assert cache_seqlens is not None
+    return _cpu_or_sdpa_decode_with_kvcache(
+        q,
+        k_cache,
+        v_cache,
+        cache_seqlens=cache_seqlens,
+        block_table=block_table,
+        softmax_scale=softmax_scale,
+        return_softmax_lse=return_softmax_lse,
+    )
 from tinyvllm.utils.context import am_compact_layer_enabled, get_context
 from tinyvllm.engine.attention_matching import (
     AttentionMatchingDecodeCache,
@@ -1275,6 +1503,13 @@ def store_kvcache(
     assert key.stride(1) == head_dim and value.stride(1) == head_dim
     assert k_cache.stride(1) == D and v_cache.stride(1) == D
     assert slot_mapping.numel() == N
+    if not key.is_cuda or not _HAS_TRITON:
+        valid = slot_mapping >= 0
+        if bool(valid.any().item()):
+            idx = slot_mapping[valid].to(torch.long)
+            k_cache.view(-1, num_heads, head_dim)[idx] = key[valid].to(dtype=k_cache.dtype)
+            v_cache.view(-1, num_heads, head_dim)[idx] = value[valid].to(dtype=v_cache.dtype)
+        return
     store_kvcache_kernel[(N, )](key, key.stride(0), value, value.stride(0), k_cache, v_cache, slot_mapping, D)
 
 

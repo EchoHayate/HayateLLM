@@ -423,6 +423,7 @@ class ArchivedTopicEntry:
     l2_swap_count: int = 0
     last_swap_ms: float = 0.0
     hit_count: int = 0
+    segment_tokens_used: int = 0
 
     @property
     def l2_entry(self) -> PinnedLatentDirectoryHostEntry:
@@ -450,6 +451,7 @@ class L1EvictionLatentArchiver:
         adaptive_svd_gate: bool = False,
         enable_kl_circuit_breaker: bool = False,
         max_probe_attn_kl_nats: float = 0.25,
+        enable_online_stage1_gate: bool = False,
     ):
         self.max_l0_slots = int(max_l0_slots)
         self.max_l2_entries = int(max_l2_entries)
@@ -466,9 +468,11 @@ class L1EvictionLatentArchiver:
         self.adaptive_svd_gate = bool(adaptive_svd_gate)
         self.enable_kl_circuit_breaker = bool(enable_kl_circuit_breaker)
         self.max_probe_attn_kl_nats = float(max_probe_attn_kl_nats)
+        self.enable_online_stage1_gate = bool(enable_online_stage1_gate or adaptive_svd_gate)
 
         self._lock = threading.Lock()
         self._l2_store: OrderedDict[str, ArchivedTopicEntry] = OrderedDict()
+        self._stage1_prefix_decisions: OrderedDict[tuple[int, ...], object] = OrderedDict()
         self._l0_lru_slots: OrderedDict[int, str] = OrderedDict()
         self._free_l0_slots: list[int] = list(range(1, self.max_l0_slots + 1))
 
@@ -522,6 +526,28 @@ class L1EvictionLatentArchiver:
                 self.stats["stage1_routed_temporal_lora"] += 1
             else:
                 self.stats["stage1_routed_latent_dir"] += 1
+        return dec
+
+    def record_online_prefill_surprisal(
+        self,
+        prompt_tokens: list[int] | tuple[int, ...],
+        token_surprises_nats: torch.Tensor,
+        *,
+        block_size: int = 256,
+    ):
+        """Record online Stage-1 entropy decision keyed by archivable prefix tuple during live prefill."""
+        usable = len(prompt_tokens) - self.keep_tail_tokens
+        n_blks = usable // max(1, int(block_size))
+        p_toks = n_blks * max(1, int(block_size))
+        if p_toks <= 0:
+            return self.evaluate_stage1_route(token_surprises_nats=token_surprises_nats, num_tokens=len(prompt_tokens))
+        prefix_key = tuple(int(t) for t in prompt_tokens[:p_toks])
+        sub_surp = token_surprises_nats[: max(1, p_toks - 1)].detach().cpu()
+        dec = self.evaluate_stage1_route(token_surprises_nats=sub_surp, num_tokens=p_toks)
+        with self._lock:
+            self._stage1_prefix_decisions[prefix_key] = dec
+            while len(self._stage1_prefix_decisions) > max(128, self.max_l2_entries * 2):
+                self._stage1_prefix_decisions.popitem(last=False)
         return dec
 
     @torch.no_grad()
@@ -617,6 +643,7 @@ class L1EvictionLatentArchiver:
         num_q_heads = int(job["num_q_heads"])
         rope_theta = float(job["rope_theta"])
         fg_ev = job.get("fg_ready_event")
+        seg_override = job.get("segment_tokens_override")
 
         t0 = time.perf_counter()
         if kv_cache.is_cuda:
@@ -631,6 +658,13 @@ class L1EvictionLatentArchiver:
 
             stream_ctx = contextlib.nullcontext()
 
+        used_seg_toks = int(self.segment_tokens if seg_override is None else seg_override)
+        s1_dec = None
+        if seg_override is None:
+            with self._lock:
+                s1_dec = self._stage1_prefix_decisions.get(tuple(int(t) for t in job["prefix_tokens"]))
+        if s1_dec is not None and getattr(s1_dec, "recommended_route", "") == "keep_l1_paged_kv":
+            return
         try:
             with stream_ctx:
                 head_dim = int(kv_cache.shape[-1])
@@ -642,7 +676,7 @@ class L1EvictionLatentArchiver:
                     device=kv_cache.device,
                 )
                 c_dt = kv_cache.dtype if kv_cache.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16
-                if self.adaptive_svd_gate:
+                if self.adaptive_svd_gate and seg_override is None:
                     from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage2_svd_energy_and_compile
 
                     d_pools = getattr(model, "_paged_latent_dir_pools", [])
@@ -665,6 +699,7 @@ class L1EvictionLatentArchiver:
                             self.stats["svd_gate_rejections"] += 1
                         return
                     receipt = s2.receipt
+                    used_seg_toks = int(getattr(s2, "chosen_segment_tokens", 0) or 0)
                 else:
                     receipt = compile_paged_l1_kv_zero_forward(
                         kv_cache,
@@ -677,10 +712,10 @@ class L1EvictionLatentArchiver:
                         rank_k=self.rank_k,
                         rank_v=self.rank_v,
                         sink_tokens=self.sink_tokens,
-                        segment_tokens=self.segment_tokens,
+                        segment_tokens=used_seg_toks,
                         compute_dtype=c_dt,
                     )
-                if self.enable_kl_circuit_breaker:
+                if self.enable_kl_circuit_breaker and seg_override is None:
                     kl_ok, _kl_val = self._verify_stage3_attention_kl_on_receipt(
                         kv_cache, block_ids, num_tokens, cos_neg, sin_neg, receipt
                     )
@@ -708,6 +743,7 @@ class L1EvictionLatentArchiver:
             l2_segments=l2_segs,
             l0_slot_id=0,
             archive_compile_seconds=elapsed,
+            segment_tokens_used=used_seg_toks,
         )
         with self._lock:
             if key not in self._l2_store:
@@ -735,6 +771,7 @@ class L1EvictionLatentArchiver:
         model: nn.Module,
         num_q_heads: int,
         rope_theta: float = 1000000.0,
+        segment_tokens_override: int | None = None,
     ) -> None:
         self._start_bg_worker()
         fg_ev = None
@@ -754,6 +791,7 @@ class L1EvictionLatentArchiver:
                 "num_q_heads": int(num_q_heads),
                 "rope_theta": float(rope_theta),
                 "fg_ready_event": fg_ev,
+                "segment_tokens_override": segment_tokens_override,
             }
         )
 
@@ -784,6 +822,7 @@ class L1EvictionLatentArchiver:
         model: nn.Module,
         num_q_heads: int,
         rope_theta: float = 1000000.0,
+        segment_tokens_override: int | None = None,
     ) -> ArchivedTopicEntry:
         with self._lock:
             if key in self._l2_store:
@@ -803,7 +842,13 @@ class L1EvictionLatentArchiver:
             device=kv_cache.device,
         )
         c_dt = kv_cache.dtype if kv_cache.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16
-        if self.adaptive_svd_gate:
+        used_seg_toks = int(self.segment_tokens if segment_tokens_override is None else segment_tokens_override)
+        if segment_tokens_override is None:
+            with self._lock:
+                s1_dec = self._stage1_prefix_decisions.get(tuple(int(t) for t in prefix_tokens))
+            if s1_dec is not None and getattr(s1_dec, "recommended_route", "") == "keep_l1_paged_kv":
+                return None  # type: ignore[return-value]
+        if self.adaptive_svd_gate and segment_tokens_override is None:
             from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage2_svd_energy_and_compile
 
             d_pools = getattr(model, "_paged_latent_dir_pools", [])
@@ -826,6 +871,7 @@ class L1EvictionLatentArchiver:
                     self.stats["svd_gate_rejections"] += 1
                 return None  # type: ignore[return-value]
             receipt = s2.receipt
+            used_seg_toks = int(getattr(s2, "chosen_segment_tokens", 0) or 0)
         else:
             receipt = compile_paged_l1_kv_zero_forward(
                 kv_cache,
@@ -838,10 +884,10 @@ class L1EvictionLatentArchiver:
                 rank_k=self.rank_k,
                 rank_v=self.rank_v,
                 sink_tokens=self.sink_tokens,
-                segment_tokens=self.segment_tokens,
+                segment_tokens=used_seg_toks,
                 compute_dtype=c_dt,
             )
-        if self.enable_kl_circuit_breaker:
+        if self.enable_kl_circuit_breaker and segment_tokens_override is None:
             kl_ok, _kl_val = self._verify_stage3_attention_kl_on_receipt(
                 kv_cache, block_ids, int(num_tokens), cos_neg, sin_neg, receipt
             )
@@ -877,6 +923,7 @@ class L1EvictionLatentArchiver:
                 l2_segments=l2_segs,
                 l0_slot_id=0,
                 archive_compile_seconds=elapsed,
+                segment_tokens_used=used_seg_toks,
             )
             self._l2_store[str(key)] = entry
             self.stats["l1_eviction_archives"] += 1
@@ -951,3 +998,42 @@ class L1EvictionLatentArchiver:
 
             rewritten = list(prompt_tokens[best_entry.num_tokens :])
             return rewritten, int(slot_id)
+
+    def force_promote_key_to_slot(
+        self,
+        key: str,
+        *,
+        slot_id: int,
+        evicted_slot_id: int,
+        model: nn.Module,
+        new_c_max: int = 0,
+    ) -> bool:
+        """Deterministic TP worker mirror for L2 -> L0 wakeup orchestrated by Rank 0."""
+        if self.async_background:
+            self.flush_background_archives()
+        with self._lock:
+            entry = self._l2_store.get(str(key))
+            if entry is None:
+                return False
+            s_id = int(slot_id)
+            ev_s = int(evicted_slot_id)
+            if ev_s > 0:
+                old_k = self._l0_lru_slots.pop(ev_s, None)
+                if old_k is not None and old_k in self._l2_store:
+                    self._l2_store[old_k].l0_slot_id = 0
+                clear_paged_latent_slot(model, ev_s)
+            if s_id in self._free_l0_slots:
+                self._free_l0_slots.remove(s_id)
+            _swap_in_multi_segment_pinned_l2(model, s_id, entry.l2_segments)
+            if int(new_c_max) > 0:
+                for dp in getattr(model, "_paged_latent_dir_pools", []):
+                    if int(new_c_max) > dp._graph_captured_c_max:
+                        dp._graph_captured_c_max = int(new_c_max)
+                        dp._graph_decode_scratch_cache.clear()
+            entry.l0_slot_id = s_id
+            entry.l2_swap_count += 1
+            self._l0_lru_slots[s_id] = entry.key
+            self._l0_lru_slots.move_to_end(s_id)
+            self._l2_store.move_to_end(entry.key)
+            self.stats["l2_to_l0_wakeups"] += 1
+            return True

@@ -2478,6 +2478,10 @@ class ModelRunner:
             m_type = str(getattr(runner_config.hf_config, "model_type", "")).lower()
             if m_type in ("llama", "mistral"):
                 model = LlamaForCausalLM(runner_config.hf_config)
+            elif m_type in ("qwen3_moe", "qwen2_moe"):
+                from tinyvllm.models.qwen3_moe import Qwen3MoeForCausalLM
+
+                model = Qwen3MoeForCausalLM(runner_config.hf_config)
             else:
                 model = Qwen3ForCausalLM(runner_config.hf_config)
             load_model(
@@ -4584,6 +4588,7 @@ class ModelRunner:
         any_lat: bool,
         lat_seq_slots: tuple[int, ...],
         lora_meta: tuple | None,
+        skip_logits: bool = False,
     ):
         from tinyvllm.utils.context import reset_context, set_context
 
@@ -4617,7 +4622,7 @@ class ModelRunner:
             latent_dir_has_active=bool(any_lat),
         )
         hidden = self.model(pref_i64_gpu[0], pref_i64_gpu[1])
-        logits = self.model.compute_logits(hidden)
+        logits = None if skip_logits else self.model.compute_logits(hidden)
         reset_context()
         return logits
 
@@ -4654,6 +4659,140 @@ class ModelRunner:
         logits = self.model.compute_logits(hidden)
         reset_context()
         return logits
+
+    def init_tp_local_l1_archiver(
+        self,
+        max_l0_slots: int,
+        max_l2_entries: int,
+        min_archive_tokens: int,
+        keep_tail_tokens: int,
+        layer_group_size: int,
+        rank_k: int,
+        rank_v: int,
+        sink_tokens: int,
+        segment_tokens: int,
+        pin_memory: bool,
+        async_background: bool,
+        high_watermark_ratio: float,
+    ):
+        if self.rank == 0 and getattr(self, "_tp_local_archiver", None) is not None:
+            return True
+        from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
+
+        self._tp_local_archiver = L1EvictionLatentArchiver(
+            max_l0_slots=int(max_l0_slots),
+            max_l2_entries=int(max_l2_entries),
+            min_archive_tokens=int(min_archive_tokens),
+            keep_tail_tokens=int(keep_tail_tokens),
+            layer_group_size=int(layer_group_size),
+            rank_k=int(rank_k),
+            rank_v=int(rank_v),
+            sink_tokens=int(sink_tokens),
+            segment_tokens=int(segment_tokens),
+            pin_memory=bool(pin_memory),
+            async_background=bool(async_background),
+            high_watermark_ratio=float(high_watermark_ratio),
+            adaptive_svd_gate=False,
+            enable_kl_circuit_breaker=False,
+        )
+        return True
+
+    def tp_set_latent_graph_c_max(self, c_max: int):
+        for dp in getattr(self.model, "_paged_latent_dir_pools", []):
+            if int(c_max) > dp._graph_captured_c_max:
+                dp._graph_captured_c_max = int(c_max)
+                dp._graph_decode_scratch_cache.clear()
+        return True
+
+    @torch.inference_mode()
+    def tp_parallel_archive_victim(
+        self,
+        key: str,
+        prefix_tokens: list[int],
+        block_ids: list[int],
+        num_tokens: int,
+        num_q_heads: int,
+        rope_theta: float,
+        segment_tokens_override: int | None,
+        skip_rank0: bool,
+    ):
+        if self.rank == 0 and skip_rank0:
+            return True
+        arch = getattr(self, "_tp_local_archiver", None)
+        if arch is None:
+            return False
+        ent = arch.archive_victim_from_kv_cache(
+            key=str(key),
+            prefix_tokens=list(prefix_tokens),
+            block_ids=list(block_ids),
+            num_tokens=int(num_tokens),
+            kv_cache=self.kv_cache,
+            model=self.model,
+            num_q_heads=int(num_q_heads),
+            rope_theta=float(rope_theta),
+            segment_tokens_override=segment_tokens_override,
+        )
+        return ent is not None
+
+    @torch.inference_mode()
+    def tp_submit_async_bg_victim(
+        self,
+        key: str,
+        prefix_tokens: list[int],
+        block_ids: list[int],
+        num_tokens: int,
+        num_q_heads: int,
+        rope_theta: float,
+        segment_tokens_override: int | None,
+    ):
+        arch = getattr(self, "_tp_local_archiver", None)
+        if arch is None:
+            return False
+        arch.submit_async_background_victim(
+            key=str(key),
+            prefix_tokens=list(prefix_tokens),
+            block_ids=list(block_ids),
+            num_tokens=int(num_tokens),
+            kv_cache=self.kv_cache,
+            model=self.model,
+            num_q_heads=int(num_q_heads),
+            rope_theta=float(rope_theta),
+            segment_tokens_override=segment_tokens_override,
+        )
+        return True
+
+    def tp_flush_bg_archives(self):
+        arch = getattr(self, "_tp_local_archiver", None)
+        if arch is None:
+            return []
+        return arch.flush_background_archives()
+
+    def tp_drain_completed_unpins(self):
+        arch = getattr(self, "_tp_local_archiver", None)
+        if arch is None:
+            return []
+        return arch.drain_completed_unpins()
+
+    @torch.inference_mode()
+    def tp_sync_slot_wakeup(
+        self,
+        key: str,
+        slot_id: int,
+        evicted_slot_id: int,
+        new_c_max: int,
+    ):
+        if self.rank == 0:
+            return True
+        arch = getattr(self, "_tp_local_archiver", None)
+        if arch is None:
+            return False
+        return arch.force_promote_key_to_slot(
+            str(key),
+            slot_id=int(slot_id),
+            evicted_slot_id=int(evicted_slot_id),
+            model=self.model,
+            new_c_max=int(new_c_max),
+        )
 
     def memory_snapshot(self):
         kv_bytes = int(

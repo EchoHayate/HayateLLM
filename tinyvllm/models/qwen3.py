@@ -27,7 +27,10 @@ class QWen3Attention(nn.Module):
         use_qk_norm: bool = True,
     ):
         super().__init__()
-        tp_size = dist.get_world_size()
+        try:
+            tp_size = int(dist.get_world_size())
+        except Exception:
+            tp_size = 1
         self.total_num_heads = num_heads
         assert self.total_num_heads % tp_size == 0
         self.num_heads = self.total_num_heads // tp_size

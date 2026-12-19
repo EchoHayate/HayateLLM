@@ -256,6 +256,7 @@ def main() -> None:
     parser.add_argument("--tensor-parallel-size", type=int, default=1)
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
     parser.add_argument("--latent-slots", type=int, default=8)
+    parser.add_argument("--chunked-prefill-size", type=int, default=2048)
     parser.add_argument("--enable-auto-l1-archiver", action="store_true")
     parser.add_argument("--multiprocess-engine", action="store_true")
     args = parser.parse_args()
@@ -268,6 +269,7 @@ def main() -> None:
         tensor_parallel_size=args.tensor_parallel_size,
         gpu_memory_utilization=args.gpu_memory_utilization,
         cpp_fast_scheduler=True,
+        chunked_prefill_size=max(0, int(args.chunked_prefill_size)),
         latent_dir_max_slots=args.latent_slots,
         latent_dir_layer_group_size=4,
         latent_dir_num_blocks_per_group=n_pages * max(args.latent_slots, 1) + 16,

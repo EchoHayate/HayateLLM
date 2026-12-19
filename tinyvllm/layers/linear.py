@@ -95,6 +95,20 @@ def divide(numerator, denominator):
     return numerator // denominator
 
 
+def _dist_rank() -> int:
+    try:
+        return int(dist.get_rank())
+    except Exception:
+        return 0
+
+
+def _dist_world_size() -> int:
+    try:
+        return int(dist.get_world_size())
+    except Exception:
+        return 1
+
+
 # ------------------------------------------------------------------
 # Quant 工具：将一个普通 Parameter 替换为 (qweight, scales) buffer 对，
 # 同时保留一个轻量 Parameter “shadow” 以兼容 weight_loader 流程。
@@ -204,8 +218,8 @@ class LinearBase(nn.Module, _QuantMixin):
         self.input_size = input_size
         self.output_size = output_size
         self.tp_dim = tp_dim                        # 张量并行的维度，0维，1维...
-        self.tp_rank = dist.get_rank()
-        self.tp_size = dist.get_world_size()        # 张量并行的数量
+        self.tp_rank = _dist_rank()
+        self.tp_size = _dist_world_size()        # 张量并行的数量
         self._maybe_init_quant()
     
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -287,7 +301,7 @@ class ReplicatedColumnParallelLinear(ReplicatedLinear):
         output_size: int,
         bias: bool = False,
     ):
-        if output_size % dist.get_world_size() != 0:
+        if output_size % _dist_world_size() != 0:
             raise ValueError(
                 "output_size must be divisible by tensor parallel size"
             )
@@ -314,7 +328,7 @@ class ReplicatedSegmentedColumnParallelLinear(ReplicatedLinear):
     ):
         if not output_sizes:
             raise ValueError("output_sizes must contain at least one segment")
-        tp_size = dist.get_world_size()
+        tp_size = _dist_world_size()
         if any(
             isinstance(output_size, bool)
             or not isinstance(output_size, int)
@@ -398,7 +412,7 @@ class ReplicatedHeadPairedColumnParallelLinear(ReplicatedLinear):
             or head_dim <= 0
         ):
             raise ValueError("head_dim must be a positive integer")
-        tp_size = dist.get_world_size()
+        tp_size = _dist_world_size()
         if num_heads % tp_size != 0:
             raise ValueError(
                 f"num_heads {num_heads} must be divisible by "
@@ -449,7 +463,7 @@ class ReplicatedKVHeadParallelLinear(ReplicatedLinear):
             or head_dim <= 0
         ):
             raise ValueError("head_dim must be a positive integer")
-        tp_size = dist.get_world_size()
+        tp_size = _dist_world_size()
         if total_num_kv_heads >= tp_size:
             if total_num_kv_heads % tp_size != 0:
                 raise ValueError(
@@ -630,7 +644,7 @@ class HeadPairedColumnParallelLinear(ColumnParallelLinear):
             or head_dim <= 0
         ):
             raise ValueError("head_dim must be a positive integer")
-        tp_size = dist.get_world_size()
+        tp_size = _dist_world_size()
         if num_heads % tp_size != 0:
             raise ValueError(
                 f"num_heads {num_heads} must be divisible by "
@@ -768,7 +782,7 @@ class SegmentedColumnParallelLinear(ColumnParallelLinear):
         if not output_sizes:
             raise ValueError("output_sizes must contain at least one segment")
         validated_sizes = []
-        tp_size = dist.get_world_size()
+        tp_size = _dist_world_size()
         for segment_index, output_size in enumerate(output_sizes):
             if (
                 isinstance(output_size, bool)
@@ -909,7 +923,7 @@ class QKVParallelLinear(ColumnParallelLinear):                      #针对atten
         self.head_size = head_size      #for qwen3 0.6b  128
         self.total_num_heads = total_num_heads      #for qwen3 0.6b  16
         self.total_num_kv_heads = total_num_kv_heads or total_num_heads     #for qwen3 0.6b  8 or 16
-        tp_size = dist.get_world_size()
+        tp_size = _dist_world_size()
         self.num_heads = divide(self.total_num_heads, tp_size)      #for qwen3  16/tp_size
         self.num_kv_heads = divide(self.total_num_kv_heads, tp_size)    #for qwen3  8/tp_size
 
