@@ -239,6 +239,33 @@ class TestCompressibilityGatekeeper(unittest.TestCase):
         self.assertIsNone(ent_rej)
         self.assertEqual(arch.stats["svd_gate_rejections"], 1)
 
+        # 4) Verify online Stage-1 tracking + Stage-3 Attention-KL Circuit Breaker inside L1EvictionLatentArchiver!
+        arch_s3 = L1EvictionLatentArchiver(
+            max_l0_slots=4,
+            rank_k=4,
+            rank_v=4,
+            layer_group_size=2,
+            adaptive_svd_gate=False,
+            enable_kl_circuit_breaker=True,
+            max_probe_attn_kl_nats=0.10,
+        )
+        s1_d = arch_s3.evaluate_stage1_route(token_surprises_nats=torch.full((6000,), 3.5))
+        self.assertEqual(s1_d.recommended_route, "latent_index_weight")
+        self.assertEqual(arch_s3.stats["stage1_routed_latent_dir"], 1)
+
+        # High-rank KV forced into tiny rank_k=4 trips Stage-3 Attention KL Circuit Breaker!
+        ent_trip = arch_s3.archive_victim_from_kv_cache(
+            key="corrupted_r4",
+            prefix_tokens=list(range(n_tok)),
+            block_ids=blk_ids,
+            num_tokens=n_tok,
+            kv_cache=kv_noise * 3.0,
+            model=dummy_model,
+            num_q_heads=8,
+        )
+        self.assertIsNone(ent_trip)
+        self.assertEqual(arch_s3.stats["kl_circuit_breaker_trips"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

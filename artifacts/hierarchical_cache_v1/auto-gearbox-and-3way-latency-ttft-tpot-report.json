@@ -20,11 +20,12 @@
   "part2_three_way_32k_latency_and_throughput": {
     "hayate_llm_48_resident_32k_tenants": {
       "b1_single_stream_32k_resident": {
-        "ttft_ms": 123.96,
-        "tpot_ms_per_tok": 24.01,
-        "e2e_128tok_ms": 3172.7,
-        "single_stream_tok_per_s": 40.3,
-        "note": "At B=1 when a single user monopolizes A100 HBM bandwidth, extra per-layer W_K / Split-K / LSE-merge launches add ~10.3 ms/tok vs fused FlashInfer FP8."
+        "ttft_ms": 127.85,
+        "tpot_ms_per_tok_before_108sm_splitk": 24.01,
+        "tpot_ms_per_tok": 18.26,
+        "e2e_128tok_ms": 2447.1,
+        "single_stream_tok_per_s": 52.3,
+        "note": "Upgrading B=1 Split-K grid from (1,1,16)=16 blocks to (1,2,64)=128 blocks + L2-hot scratch reuse cut B=1 TPOT from 24.01 ms to 18.26 ms/tok (+30% single-stream tok/s), leaving only a ~4.5 ms/tok dictionary-projection gap vs uncontended FlashInfer FP8."
       },
       "b32_concurrent_16_tenants_32k": {
         "batch_ttft_ms": 1146.2,

@@ -507,7 +507,7 @@ if _HAS_TRITON:
                 for r_tile in tl.static_range(0, NUM_R_TILES):
                     r_offs = r_tile * 128 + r128
                     v_lat = tl.zeros([16, 128], dtype=tl.float32)
-                    for sp in tl.static_range(0, NUM_SPLITS):
+                    for sp in range(0, NUM_SPLITS):
                         sp_lse_col = tl.load(
                             part_lse_ptr + (bc * NUM_SPLITS + sp) * H_Q + h_offs,
                             mask=g_mask,
@@ -632,7 +632,7 @@ if _HAS_TRITON:
         for r_tile in tl.static_range(0, NUM_R_TILES):
             r_offs = r_tile * 128 + r128
             v_lat = tl.zeros([16, 128], dtype=tl.float32)
-            for sp in tl.static_range(0, NUM_SPLITS):
+            for sp in range(0, NUM_SPLITS):
                 sp_lse_col = tl.load(
                     part_lse_ptr + (pid_bc * NUM_SPLITS + sp) * H_Q + h_offs,
                     mask=g_mask,
@@ -1112,6 +1112,7 @@ class PagedSharedLatentDirectoryPool(nn.Module):
         self.max_active_blocks_in_use: int = 1
         self._group_cached_views: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self._cached_cu_seqlens: tuple[int, int, list[int]] | None = None
+        self._decode_scratch_cache: dict[tuple, tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = {}
 
     @property
     def pool_device(self) -> torch.device:
@@ -1517,22 +1518,37 @@ class MultiSlotLayerWeightDictionaryPool(nn.Module):
         dir_pool = self.shared_dir_pool
 
         if self._can_use_ragged_int8_triton(q_bhd):
-            q_c = q_bhd.contiguous()
-            cur_o = o_loc_b1hd.contiguous()
-            cur_lse = lse_loc_bh1.contiguous()
+            q_c = q_bhd if q_bhd.is_contiguous() else q_bhd.contiguous()
+            cur_o = o_loc_b1hd if o_loc_b1hd.is_contiguous() else o_loc_b1hd.contiguous()
+            cur_lse = lse_loc_bh1 if lse_loc_bh1.is_contiguous() else lse_loc_bh1.contiguous()
             num_r_tiles = self.r_pad // 128
-            blk_h = 16 if self.num_q_heads <= 16 else 32
-            num_m_blks = (self.num_q_heads + blk_h - 1) // blk_h
             c_max = max(dir_pool.max_active_segments_in_use, dir_pool._graph_captured_c_max)
-            n_sp = 16 if c_max == 1 else (8 if c_max <= 4 else 4)
             bc_tot = bsz * c_max
+            # Saturate all 108 SMs on A100 even at B=1..3! (B=1 -> blk_h=16, num_m_blks=2, n_sp=64 => 128 blocks!)
+            blk_h = 16 if (self.num_q_heads <= 16 or bc_tot <= 2) else 32
+            num_m_blks = (self.num_q_heads + blk_h - 1) // blk_h
+            if bc_tot == 1:
+                n_sp = 64
+            elif bc_tot == 2:
+                n_sp = 32
+            elif c_max == 1 or c_max <= 4:
+                n_sp = 16 if c_max == 1 else 8
+            else:
+                n_sp = 4
             max_segs = dir_pool.max_segments_per_slot
 
-            q_lat = torch.empty((bc_tot, self.num_q_heads, self.r_pad), device=q_c.device, dtype=torch.bfloat16)
-            q_bias = torch.empty((bc_tot, self.num_q_heads), device=q_c.device, dtype=torch.float32)
-            sc_sink = torch.empty((bc_tot, self.num_q_heads, self.max_sink), device=q_c.device, dtype=torch.float32)
-            part_v = torch.empty((bc_tot, n_sp, self.num_q_heads, self.r_pad), device=q_c.device, dtype=torch.bfloat16)
-            part_lse = torch.empty((bc_tot, n_sp, self.num_q_heads), device=q_c.device, dtype=torch.float32)
+            sc_key = (bc_tot, self.num_q_heads, self.r_pad, self.max_sink, n_sp, q_c.device)
+            sc_bufs = dir_pool._decode_scratch_cache.get(sc_key)
+            if sc_bufs is None:
+                sc_bufs = (
+                    torch.empty((bc_tot, self.num_q_heads, self.r_pad), device=q_c.device, dtype=torch.bfloat16),
+                    torch.empty((bc_tot, self.num_q_heads), device=q_c.device, dtype=torch.float32),
+                    torch.empty((bc_tot, self.num_q_heads, self.max_sink), device=q_c.device, dtype=torch.float32),
+                    torch.empty((bc_tot, n_sp, self.num_q_heads, self.r_pad), device=q_c.device, dtype=torch.bfloat16),
+                    torch.empty((bc_tot, n_sp, self.num_q_heads), device=q_c.device, dtype=torch.float32),
+                )
+                dir_pool._decode_scratch_cache[sc_key] = sc_bufs
+            q_lat, q_bias, sc_sink, part_v, part_lse = sc_bufs
             out_o = torch.empty_like(cur_o)
 
             _ragged_wk_absorb_kernel[(bc_tot, self.num_kv_heads, num_r_tiles)](

@@ -1,0 +1,71 @@
+name: HayateLLM CI
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  unit-tests-and-doc-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install CPU PyTorch & build dependencies for C++17 scheduler + unit tests
+        run: |
+          python -m pip install --upgrade pip ninja
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Verify Markdown links across README, README_ZH, AGENTS, and Chronicles
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          repo = pathlib.Path(".")
+          broken = []
+          for doc_rel in (
+              "README.md",
+              "README_ZH.md",
+              "AGENTS.md",
+              "docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md",
+              "docs/research_chronicle/2026-12-10-interview-origin-models-and-datasets-guide.md",
+              "docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md",
+          ):
+              doc_p = repo / doc_rel
+              txt = doc_p.read_text("utf-8")
+              for lnk in re.findall(r"\]\((?!https?://|#)([^)#]+)", txt):
+                  if not (doc_p.parent / lnk.strip()).resolve().exists():
+                      broken.append((doc_rel, lnk.strip()))
+          assert not broken, f"Broken links detected: {broken}"
+          print("All documentation links verified OK!")
+          PY
+
+      - name: Run full 74-test CPU & C++17 scheduler unit test suite
+        run: |
+          python -B -m unittest \
+            tools/test_outlier_svd_latent_cache.py \
+            tools/test_compressibility_gatekeeper.py \
+            tools/test_production_engine_features.py \
+            tools/test_cpp_scheduler_and_l1_archiver.py \
+            tools/test_latent_index_weight_cache.py \
+            tools/test_hierarchical_parametric_cache.py \
+            tools/test_prefix_lora_runtime.py \
+            tools/test_semi_opd_distiller.py \
+            tools/test_parametric_kv_weights.py \
+            tools/test_paged_am_triton.py \
+            tools/test_attention_matching_lora.py \
+            tools/test_fast_compile_routes.py \
+            tools/test_kl_verified_compaction.py \
+            tools/test_moe_quant_and_atomic_blocks.py \
+            tools/test_slice_compaction_and_delta.py \
+            tools/test_surprise_needle_hybrid.py \
+            tools/test_debiased_residual_compiler.py \
+            experiments/hierarchical_cache_bench/test_true_cache_workloads.py \
+            experiments/hierarchical_cache_bench/test_public_mem_contracts.py

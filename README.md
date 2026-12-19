@@ -1,5 +1,9 @@
 # HayateLLM
 
+[![CI](https://github.com/EchoHayate/HayateLLM/actions/workflows/ci.yml/badge.svg)](https://github.com/EchoHayate/HayateLLM/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Runtime](https://img.shields.io/badge/Runtime-PyTorch_%7C_C%2B%2B17_%7C_Triton-059669.svg)](tinyvllm/)
+
 **[English](README.md) | [简体中文](README_ZH.md)**
 
 HayateLLM is a high-throughput LLM inference engine written in **PyTorch, C++17, and Triton** (originally inspired by [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)), built around **Dual-Modal Hierarchical Parametric & Latent-Weight Caching** (`L0–L3` Temporal Prefix-to-LoRA + Decompression-Free `INT8` Paged Latent-Directory Weight Pools).
@@ -67,13 +71,13 @@ We explicitly benchmark regimes designed to **penalize** `HayateLLM` so users kn
 | **`HayateLLM` Max-Density (`G=4, single, r=384`)** | **`16.9–18.0×` (`-94.4%`)** | `0.466 bits/tok` · `93.86%` · `43/48 (89.6%)` | *Auto-split by Stage-2 SVD Gate (`90.1% < 92%`)* |
 
 4. **`TTFT` / `TPOT` Latency Crossover: Single-User (`B = 1`) vs Multi-Tenant Concurrency (`B = 32+`)** ([3-way latency & auto-gearbox report](artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)):
-   - When a **single user (`B = 1`)** monopolizes an 80GB A100 and the 32K KV cache is 100% hot in HBM, raw HBM bandwidth (`2,039 GB/s`) is underutilized; our extra per-layer dictionary projections (`Q @ W_K`, Split-K `INT8` lookup, LSE merge + `@ W_V`) add `~10.3 ms/tok` over fused `FlashInfer FP8` (`24.01 ms` vs `13.65 ms` TPOT).
+   - When a **single user (`B = 1`)** monopolizes an 80GB A100 and the 32K KV cache is 100% hot in HBM, raw HBM bandwidth (`2,039 GB/s`) is underutilized; even with our 128-block 108-SM Split-K decode grid + cross-layer L2 scratch reuse (`24.01 → 18.26 ms/tok`), per-layer dictionary projections (`Q @ W_K`, Split-K `INT8` lookup, LSE merge + `@ W_V`) still add `~4.6 ms/tok` over fused `FlashInfer FP8` (`18.26 ms` vs `13.65 ms` TPOT).
    - Once concurrency reaches **`B = 32+`** (where HBM bandwidth bottlenecks raw KV) or active tenants exceed `23` (triggering KV eviction), `HayateLLM` wins on **both `TTFT` and `TPOT`**:
 
 | `32K` Latency & Throughput Regime (`Qwen3-8B` · 1× A100 80GB) | Engine | `TTFT` (Lower = Better) | `TPOT` (Lower = Better) | Throughput (`tok/s`) | Verdict |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`B = 1` Single User (Hot HBM Hit)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **47.7 / 57.1 ms**<br>124.0 ms | **13.75 / 13.65 ms/tok**<br>24.01 ms/tok | **71.4 / 71.5**<br>40.3 *(94–135 w/ Spec)* | **Competitors win `1.75×`**<br>*(Uncontended HBM; dictionary launch tax)* |
-| **`B = 1` Single User (>23 Active Tenants, Evicted)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 5,236.5 / 4,126.5 ms<br>**124.0 ms** | —<br>**24.01 ms/tok** | 18.3 / 21.8<br>**40.3** | **`HayateLLM` `TTFT` 33.3×–42.2× faster** |
+| **`B = 1` Single User (Hot HBM Hit)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM` (108-SM Split-K)** | **47.7 / 57.1 ms**<br>127.9 ms | **13.75 / 13.65 ms/tok**<br>18.26 ms/tok | **71.4 / 71.5**<br>52.3 *(94–135 w/ Spec)* | **Competitors win `1.34×`**<br>*(Uncontended HBM; `4.6 ms` dict tax)* |
+| **`B = 1` Single User (>23 Active Tenants, Evicted)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 5,236.5 / 4,126.5 ms<br>**127.9 ms** | —<br>**18.26 ms/tok** | 18.3 / 21.8<br>**52.3** | **`HayateLLM` `TTFT` 32.3×–41.0× faster** |
 | **`B = 32` Concurrent (`16` Tenants, Hot HBM)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **877.7** / 1,297.1 ms<br>1,146.2 ms | 101.69 / 79.15 ms/step<br>**74.73 ms/step** | 297.0 / 360.9<br>**385.1** | **`HayateLLM` wins `TPOT` & `tok/s`**<br>*(10× lower HBM bandwidth wins)* |
 | **`B = 32` Concurrent (`48` Active Tenants)** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 78,118 / 65,875 ms<br>**1,229.3 ms** | —<br>**116.85 ms/step** | 45.2 / 53.2<br>**254.9** *(`401.6` @ B=128)* | **`HayateLLM` `TTFT` 53.6×–63.5× faster** |
 
@@ -98,7 +102,7 @@ python example.py --model Qwen/Qwen3-8B --demo latent-archive
 
 ## Core Architecture & Features
 
-- **C++17 Native Paged Scheduler & Multi-GPU `TP=2/4/8` Runtime** ([`hayate_fast_scheduler.cpp`](tinyvllm/csrc/hayate_fast_scheduler.cpp), [`multiprocess_engine.py`](tinyvllm/engine/multiprocess_engine.py)): Single contiguous pinned-memory arena with zero Python boxing, overlapped CPU-GPU step pre-packing, detached `EngineCore` IPC frontend (`429.7 tok/s` at 128 concurrent SSE streams), and zero-pickle `SharedMemory` `TP=4` broadcast (`887.5 decode tok/s` on `4× A100`).
+- **C++17 Native Paged Scheduler & Multi-GPU `TP=2/4/8` Runtime** ([`hayate_fast_scheduler.cpp`](tinyvllm/csrc/hayate_fast_scheduler.cpp), [`multiprocess_engine.py`](tinyvllm/engine/multiprocess_engine.py), [`openai_server.py`](tinyvllm/entrypoints/openai_server.py)): Single contiguous pinned-memory arena with zero Python boxing, overlapped CPU-GPU step pre-packing, detached `EngineCore` IPC frontend (`429.7 tok/s` at 128 concurrent SSE streams, instant TCP-EOF client-disconnect `abort_request` KV reclamation, and `/metrics`), and zero-pickle `SharedMemory` `TP=4` broadcast (`887.5 decode tok/s` on `4× A100`).
 - **Decompression-Free `INT8` Paged Latent-Directory + Dual-Elastic Weight Dictionary Pool** ([`paged_latent_index_pool.py`](tinyvllm/lora/paged_latent_index_pool.py), [`latent_index_weight_cache.py`](tinyvllm/lora/latent_index_weight_cache.py), [`l1_eviction_archiver.py`](tinyvllm/lora/l1_eviction_archiver.py)): Folds `RoPE(-T)` into per-head dictionary matrices $W_K, W_V$ (`TP`-sharded with `0` extra `all_reduce`), stores 1-byte `INT8` paged latent coordinates $Z_K, Z_V$ in HBM (`18.8×` smaller at `32K`), executes group-cached cuBLAS + 1-pass Triton online-softmax prefill and ragged Split-K `INT8` decode inside static `CUDA Graph`s, and supports `~55 ms` streaming segment appends + `0.0000s` foreground-stall background CUDA stream archival.
 - **`L0–L3` Temporal Prefix-to-LoRA Hierarchy** ([`hierarchical_cache.py`](tinyvllm/lora/hierarchical_cache.py), [`prefix_lora_manager.py`](tinyvllm/lora/prefix_lora_manager.py)): Fixed-size $O(1)$ multi-slot adapters with online geometric rank expansion (`r = 4 → 8 → 16 → 32`), causal temporal slice routing (`0/7 → 7/7` on multi-turn state overrides; `67.9%` vs `37.2%` RAG on `LongMemEval` `N=78`), and `0.00 ms` exposed `L2→L0` lookahead PCIe Copy-Engine swap.
 - **In-Graph Philox Stochastic Sampler, JSON Schema Bitmask Decoding & Zero-Memory Speculative Decoding** ([`sampler.py`](tinyvllm/layers/sampler.py), [`structured_output.py`](tinyvllm/layers/structured_output.py)): Branchless shared-memory `Temperature + Top-K + Top-P + Min-P` sampling inside `CUDA Graph`s; vocabulary `Trie × DFA` compiled JSON Schema Triton bitmask (`0.072 ms` cached compile, `32/32 = 100%` compliance at `1,995.7 tok/s` vs `SGLang XGrammar` `1,983.4 tok/s`); C++17 suffix N-Gram drafting (`1.64×` speedup on code refactoring, `1.88×` on `32K L0` grounded extraction with `0` draft-model VRAM).

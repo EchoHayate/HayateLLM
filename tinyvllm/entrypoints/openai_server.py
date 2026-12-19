@@ -35,6 +35,9 @@ class OpenAIServingServer:
         self.async_engine = async_engine
         self.model_name = str(model_name)
         self._server: asyncio.AbstractServer | None = None
+        self.active_requests: int = 0
+        self.completed_requests: int = 0
+        self.aborted_requests: int = 0
 
     async def start(self, host: str = "127.0.0.1", port: int = 8000) -> tuple[str, int]:
         self._server = await asyncio.start_server(self._handle_client, host=host, port=port)
@@ -84,6 +87,19 @@ class OpenAIServingServer:
             if method == "GET" and path == "/health":
                 await self._send_json(writer, 200, "OK", {"status": "ok", "model": self.model_name})
                 return
+            if method == "GET" and path == "/metrics":
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "model": self.model_name,
+                        "active_requests": self.active_requests,
+                        "completed_requests": self.completed_requests,
+                        "aborted_requests": self.aborted_requests,
+                    },
+                )
+                return
             if method == "GET" and path == "/v1/models":
                 await self._send_json(
                     writer,
@@ -118,75 +134,106 @@ class OpenAIServingServer:
             else:
                 prompt_in = body.get("prompt", "")
 
-            if not is_stream:
-                res = await self.async_engine.generate_one(prompt_in, sp, request_id=req_id)
-                if is_chat:
-                    choice = {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": res["text"]},
-                        "finish_reason": "stop",
-                    }
-                else:
-                    choice = {"index": 0, "text": res["text"], "finish_reason": "stop"}
-                await self._send_json(
-                    writer,
-                    200,
-                    "OK",
-                    {
-                        "id": req_id,
-                        "object": "chat.completion" if is_chat else "text_completion",
-                        "created": created_ts,
-                        "model": self.model_name,
-                        "choices": [choice],
-                        "usage": {"completion_tokens": len(res["token_ids"])},
-                        "hayate_metrics": {
-                            "ttft_ms": res["ttft_ms"],
-                            "tpot_ms": res["tpot_ms"],
-                            "total_latency_ms": res["total_latency_ms"],
+            self.active_requests += 1
+            cur_task = asyncio.current_task()
+            client_eof = False
+
+            async def _watch_client_eof() -> None:
+                nonlocal client_eof
+                try:
+                    data = await reader.read(1)
+                    if data == b"":
+                        client_eof = True
+                        if cur_task is not None and not cur_task.done():
+                            cur_task.cancel()
+                except Exception:
+                    client_eof = True
+                    if cur_task is not None and not cur_task.done():
+                        cur_task.cancel()
+
+            eof_watcher = asyncio.create_task(_watch_client_eof())
+            try:
+                if not is_stream:
+                    res = await self.async_engine.generate_one(prompt_in, sp, request_id=req_id)
+                    if is_chat:
+                        choice = {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": res["text"]},
+                            "finish_reason": "stop",
+                        }
+                    else:
+                        choice = {"index": 0, "text": res["text"], "finish_reason": "stop"}
+                    await self._send_json(
+                        writer,
+                        200,
+                        "OK",
+                        {
+                            "id": req_id,
+                            "object": "chat.completion" if is_chat else "text_completion",
+                            "created": created_ts,
+                            "model": self.model_name,
+                            "choices": [choice],
+                            "usage": {"completion_tokens": len(res["token_ids"])},
+                            "hayate_metrics": {
+                                "ttft_ms": res["ttft_ms"],
+                                "tpot_ms": res["tpot_ms"],
+                                "total_latency_ms": res["total_latency_ms"],
+                            },
                         },
-                    },
-                )
-                return
+                    )
+                    self.completed_requests += 1
+                    return
 
-            # SSE Streaming Response (`text/event-stream`)
-            sse_hdr = (
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/event-stream; charset=utf-8\r\n"
-                "Cache-Control: no-cache\r\n"
-                "Connection: close\r\n\r\n"
-            ).encode("ascii")
-            writer.write(sse_hdr)
-            await writer.drain()
-
-            async for ch in self.async_engine.stream_generate(prompt_in, sp, request_id=req_id):
-                if is_chat:
-                    choice_delta = {
-                        "index": 0,
-                        "delta": {"content": ch.delta_text},
-                        "finish_reason": "stop" if ch.finished else None,
-                    }
-                    obj_kind = "chat.completion.chunk"
-                else:
-                    choice_delta = {
-                        "index": 0,
-                        "text": ch.delta_text,
-                        "finish_reason": "stop" if ch.finished else None,
-                    }
-                    obj_kind = "text_completion"
-                event_obj = {
-                    "id": req_id,
-                    "object": obj_kind,
-                    "created": created_ts,
-                    "model": self.model_name,
-                    "choices": [choice_delta],
-                }
-                writer.write(f"data: {json.dumps(event_obj, ensure_ascii=False)}\n\n".encode("utf-8"))
+                # SSE Streaming Response (`text/event-stream`)
+                sse_hdr = (
+                    "HTTP/1.1 200 OK\r\n"
+                    "Content-Type: text/event-stream; charset=utf-8\r\n"
+                    "Cache-Control: no-cache\r\n"
+                    "Connection: close\r\n\r\n"
+                ).encode("ascii")
+                writer.write(sse_hdr)
                 await writer.drain()
 
-            writer.write(b"data: [DONE]\n\n")
-            await writer.drain()
-        except (ConnectionResetError, BrokenPipeError):
-            await self.async_engine.abort(req_id)
+                async for ch in self.async_engine.stream_generate(prompt_in, sp, request_id=req_id):
+                    if is_chat:
+                        choice_delta = {
+                            "index": 0,
+                            "delta": {"content": ch.delta_text},
+                            "finish_reason": "stop" if ch.finished else None,
+                        }
+                        obj_kind = "chat.completion.chunk"
+                    else:
+                        choice_delta = {
+                            "index": 0,
+                            "text": ch.delta_text,
+                            "finish_reason": "stop" if ch.finished else None,
+                        }
+                        obj_kind = "text_completion"
+                    event_obj = {
+                        "id": req_id,
+                        "object": obj_kind,
+                        "created": created_ts,
+                        "model": self.model_name,
+                        "choices": [choice_delta],
+                    }
+                    writer.write(f"data: {json.dumps(event_obj, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    await writer.drain()
+
+                writer.write(b"data: [DONE]\n\n")
+                await writer.drain()
+                self.completed_requests += 1
+            except asyncio.CancelledError:
+                aborted = await self.async_engine.abort(req_id)
+                if aborted or client_eof:
+                    self.aborted_requests += 1
+                if not client_eof:
+                    raise
+            finally:
+                eof_watcher.cancel()
+                self.active_requests = max(0, self.active_requests - 1)
+        except (ConnectionError, BrokenPipeError):
+            if await self.async_engine.abort(req_id):
+                self.aborted_requests += 1
         finally:
             try:
                 writer.close()
@@ -224,7 +271,12 @@ def main() -> None:
         latent_dir_max_rank=384,
     )
     arch_kw = (
-        dict(async_background=True, high_watermark_ratio=0.70, adaptive_svd_gate=True)
+        dict(
+            async_background=True,
+            high_watermark_ratio=0.70,
+            adaptive_svd_gate=True,
+            enable_kl_circuit_breaker=True,
+        )
         if (args.enable_auto_l1_archiver and args.latent_slots > 0)
         else None
     )

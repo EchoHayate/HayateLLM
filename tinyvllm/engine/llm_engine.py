@@ -4219,6 +4219,8 @@ class LLMEngine:
         async_background: bool = False,
         high_watermark_ratio: float = 0.70,
         adaptive_svd_gate: bool = False,
+        enable_kl_circuit_breaker: bool = False,
+        max_probe_attn_kl_nats: float = 0.25,
     ):
         from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
 
@@ -4240,6 +4242,8 @@ class LLMEngine:
             async_background=async_background,
             high_watermark_ratio=high_watermark_ratio,
             adaptive_svd_gate=adaptive_svd_gate,
+            enable_kl_circuit_breaker=enable_kl_circuit_breaker,
+            max_probe_attn_kl_nats=max_probe_attn_kl_nats,
         )
         self.l1_eviction_archiver = archiver
         if int(segment_tokens) > 0:

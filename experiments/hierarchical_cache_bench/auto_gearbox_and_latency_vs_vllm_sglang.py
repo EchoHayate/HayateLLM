@@ -101,6 +101,7 @@ def _run_hayate_gearbox_and_latency(model_path: str, repo_root: Path, out_json: 
         rank_k=512,
         rank_v=512,
         adaptive_svd_gate=True,
+        enable_kl_circuit_breaker=True,
         async_background=False,
     )
     sp1 = SamplingParams(temperature=0.0, max_tokens=2, ignore_eos=True)

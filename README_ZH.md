@@ -1,5 +1,9 @@
 # HayateLLM（中文文档）
 
+[![CI](https://github.com/EchoHayate/HayateLLM/actions/workflows/ci.yml/badge.svg)](https://github.com/EchoHayate/HayateLLM/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Runtime](https://img.shields.io/badge/Runtime-PyTorch_%7C_C%2B%2B17_%7C_Triton-059669.svg)](tinyvllm/)
+
 **[English](README.md) | [简体中文](README_ZH.md)**
 
 HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推理引擎（起步参考 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)），核心围绕**双模态分级参数化与潜空间权重缓存**（`L0–L3` 时序 Prefix-to-LoRA + 免解压 `INT8` 分页薄目录权重池）。
@@ -67,13 +71,13 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 | **`HayateLLM` 极密百租户档 (`G=4, single, r=384`)** | **`16.9–18.0×` (`-94.4%`)** | `0.466 bits/tok` · `93.86%` · `43/48 (89.6%)` | *第二关检出能量 `90.1% < 92%` 自动切段拦截* |
 
 4. **首字延时 `TTFT` 与每词间隔 `TPOT` 分水岭：单人独占（`B = 1`）vs 多租户并发（`B = 32+`）**（[三方延时与自动换挡回执](artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)）：
-   - 当**仅 1 个用户（`B = 1`）独占整张 80GB A100** 且缓存刚好热驻显存时，A100 的 `2,039 GB/s` 带宽严重过剩，本引擎每层额外的字典投影与归并算子发射会比高度融合的 `FlashInfer FP8` 多花约 `~10.3 ms/词`（`24.01 ms` vs `13.65 ms`）；
+   - 当**仅 1 个用户（`B = 1`）独占整张 80GB A100** 且缓存刚好热驻显存时，A100 的 `2,039 GB/s` 带宽严重过剩；经过 128 块细粒度 Split-K 打满 108 个 SM + 跨层 L2 热暂存复用（`24.01 → 18.26 ms/词`）后，每层字典投影相比高度融合的 `FlashInfer FP8` 仍多花约 `~4.6 ms/词`（`18.26 ms` vs `13.65 ms`）；
    - 一旦进入**多用户并发（`B = 32+`）**（显存带宽成为瓶颈）或活跃租户超过 `23` 个触发换出，`HayateLLM` 在 **`TTFT`、`TPOT` 与总吞吐上全面反超**：
 
 | `32K` 延时与吞吐场景（`Qwen3-8B` · 1× A100 80GB） | 引擎 | 首字延时 `TTFT`（越低越好） | 每词间隔 `TPOT`（越低越好） | 总吞吐 (`tok/s`) | 客观结论 |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`B = 1` 单人独占（热驻 HBM）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **47.7 / 57.1 ms**<br>124.0 ms | **13.75 / 13.65 ms/词**<br>24.01 ms/词 | **71.4 / 71.5**<br>40.3 *(开投机 94–135)* | **对手快 `1.75×`**<br>*(单流带宽过剩，字典发射开销占优)* |
-| **`B = 1` 单人提问（>23 活跃租户，触发淘汰）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 5,236.5 / 4,126.5 ms<br>**124.0 ms** | —<br>**24.01 ms/词** | 18.3 / 21.8<br>**40.3** | **`HayateLLM` 首字快 `33.3×–42.2×`** |
+| **`B = 1` 单人独占（热驻 HBM）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM` (108-SM Split-K)** | **47.7 / 57.1 ms**<br>127.9 ms | **13.75 / 13.65 ms/词**<br>18.26 ms/词 | **71.4 / 71.5**<br>52.3 *(开投机 94–135)* | **对手快 `1.34×`**<br>*(单流带宽过剩，`4.6 ms` 字典投影差)* |
+| **`B = 1` 单人提问（>23 活跃租户，触发淘汰）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 5,236.5 / 4,126.5 ms<br>**127.9 ms** | —<br>**18.26 ms/词** | 18.3 / 21.8<br>**52.3** | **`HayateLLM` 首字快 `32.3×–41.0×`** |
 | **`B = 32` 并发（16 租户未爆显存舒适区）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **877.7** / 1,297.1 ms<br>1,146.2 ms | 101.69 / 79.15 ms/步<br>**74.73 ms/步** | 297.0 / 360.9<br>**385.1** | **`HayateLLM` 并发 `TPOT` 与吞吐双赢** |
 | **`B = 32` 并发（48 活跃租户真实并发）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 78,118 / 65,875 ms<br>**1,229.3 ms** | —<br>**116.85 ms/步** | 45.2 / 53.2<br>**254.9** *(`B=128` 达 `401.6`)* | **`HayateLLM` 首字快 `53.6×–63.5×`** |
 

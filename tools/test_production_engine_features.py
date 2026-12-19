@@ -287,11 +287,35 @@ class ProductionEngineFeatureTests(unittest.TestCase):
                 self.assertIn("chat.completion.chunk", raw_resp)
                 self.assertIn("data: [DONE]", raw_resp)
 
-                # 3) Test mid-stream client cancellation / abort freeing blocks cleanly
-                gen = async_eng.stream_generate([30, 31, 32], SamplingParams(max_tokens=20), request_id="abort-me")
-                first_chunk = await gen.__anext__()
-                self.assertEqual(first_chunk.token_index, 0)
-                await async_eng.abort("abort-me")
+                # 3) Test real TCP socket abrupt disconnect mid-SSE stream immediately aborting sequence & freeing KV blocks
+                r_ab, w_ab = await asyncio.open_connection(host, port)
+                ab_body = json.dumps(
+                    {
+                        "model": "hayate-test",
+                        "prompt_token_ids": [40, 41, 42, 43],
+                        "max_tokens": 100,
+                        "stream": True,
+                    }
+                ).encode("utf-8")
+                w_ab.write(
+                    (
+                        f"POST /v1/completions HTTP/1.1\r\n"
+                        f"Host: {host}:{port}\r\n"
+                        f"Content-Type: application/json\r\n"
+                        f"Content-Length: {len(ab_body)}\r\n\r\n"
+                    ).encode("ascii")
+                    + ab_body
+                )
+                await w_ab.drain()
+                # Read HTTP header + first SSE chunk, then slam the TCP socket shut!
+                _ = await r_ab.readline()
+                w_ab.close()
+                await w_ab.wait_closed()
+                for _ in range(40):
+                    if srv.aborted_requests >= 1 and mock_eng.cpp_fast_engine.core.num_free_blocks() == 32:
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertGreaterEqual(srv.aborted_requests, 1)
                 self.assertEqual(mock_eng.cpp_fast_engine.core.num_free_blocks(), 32)
             finally:
                 await srv.close()

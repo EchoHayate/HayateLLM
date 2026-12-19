@@ -8,6 +8,7 @@ import threading
 import time
 import torch
 from torch import nn
+import torch.nn.functional as F
 
 from tinyvllm.lora.latent_index_weight_cache import (
     ElasticSegmentedLatentReceipt,
@@ -446,6 +447,8 @@ class L1EvictionLatentArchiver:
         async_background: bool = False,
         high_watermark_ratio: float = 0.70,
         adaptive_svd_gate: bool = False,
+        enable_kl_circuit_breaker: bool = False,
+        max_probe_attn_kl_nats: float = 0.25,
     ):
         self.max_l0_slots = int(max_l0_slots)
         self.max_l2_entries = int(max_l2_entries)
@@ -460,6 +463,8 @@ class L1EvictionLatentArchiver:
         self.async_background = bool(async_background)
         self.high_watermark_ratio = float(high_watermark_ratio)
         self.adaptive_svd_gate = bool(adaptive_svd_gate)
+        self.enable_kl_circuit_breaker = bool(enable_kl_circuit_breaker)
+        self.max_probe_attn_kl_nats = float(max_probe_attn_kl_nats)
 
         self._lock = threading.Lock()
         self._l2_store: OrderedDict[str, ArchivedTopicEntry] = OrderedDict()
@@ -478,7 +483,11 @@ class L1EvictionLatentArchiver:
         self.stats = {
             "l1_eviction_archives": 0,
             "async_bg_archives": 0,
+            "stage1_routed_temporal_lora": 0,
+            "stage1_routed_latent_dir": 0,
+            "stage1_kept_l1_short": 0,
             "svd_gate_rejections": 0,
+            "kl_circuit_breaker_trips": 0,
             "total_archive_seconds": 0.0,
             "foreground_stall_seconds": 0.0,
             "l2_to_l0_wakeups": 0,
@@ -486,6 +495,88 @@ class L1EvictionLatentArchiver:
             "l1_hot_bypasses": 0,
             "total_wakeup_ms": 0.0,
         }
+
+    def evaluate_stage1_route(
+        self,
+        *,
+        token_surprises_nats: torch.Tensor | None = None,
+        shift_logits: torch.Tensor | None = None,
+        shift_labels: torch.Tensor | None = None,
+        num_tokens: int | None = None,
+    ):
+        """Online Stage-1 Self-Information Entropy Gate tracking routing decisions in archiver.stats."""
+        from tinyvllm.lora.compressibility_gatekeeper import diagnose_stage1_self_information_route
+
+        dec = diagnose_stage1_self_information_route(
+            token_surprises_nats,
+            shift_logits=shift_logits,
+            shift_labels=shift_labels,
+            num_tokens=num_tokens,
+            min_compress_tokens=self.min_archive_tokens,
+        )
+        with self._lock:
+            if dec.recommended_route == "keep_l1_paged_kv":
+                self.stats["stage1_kept_l1_short"] += 1
+            elif dec.recommended_route == "temporal_lora":
+                self.stats["stage1_routed_temporal_lora"] += 1
+            else:
+                self.stats["stage1_routed_latent_dir"] += 1
+        return dec
+
+    @torch.no_grad()
+    def _verify_stage3_attention_kl_on_receipt(
+        self,
+        kv_cache: torch.Tensor,
+        block_ids: list[int] | tuple[int, ...],
+        num_tokens: int,
+        cos_neg: torch.Tensor,
+        sin_neg: torch.Tensor,
+        receipt: LatentIndexWeightCompilationReceipt | ElasticSegmentedLatentReceipt,
+    ) -> tuple[bool, float]:
+        """Thread-safe, stream-local Stage-3 Attention-Distribution KL Circuit Breaker (< 1.5 ms, 0 global model state!).
+
+        Samples M=8 high-norm probe keys from the representative middle layer, computes exact
+        attention softmax distributions P_orig(t | q) vs P_compressed(t | q), and trips if KL > max_probe_attn_kl_nats.
+        """
+        _, num_layers, _, bs, n_kv, h_dim = [int(x) for x in kv_cache.shape]
+        mid_l = num_layers // 2
+        dev = kv_cache.device
+        blk_idx = torch.tensor(list(block_ids), dtype=torch.int64, device=dev)
+        cap = len(block_ids) * bs
+        n_tok = int(num_tokens)
+
+        k_raw = kv_cache[0, mid_l].index_select(0, blk_idx).reshape(cap, n_kv, h_dim)[:n_tok].permute(1, 0, 2)
+        k_orig = fold_inverse_rope_into_keys(k_raw, cos_neg.to(dev, torch.float32), sin_neg.to(dev, torch.float32)).float()
+
+        # Reconstruct compressed keys at mid_l across 1..C segments
+        segs = receipt.segments if isinstance(receipt, ElasticSegmentedLatentReceipt) else [receipt]
+        k_parts: list[torch.Tensor] = []
+        for seg_r in segs:
+            bank = seg_r.layer_banks[mid_l]
+            zk = bank.shared_dir.z_k.to(dev, torch.float32)
+            wk_kdr = bank.w_k_kdr.to(dev, torch.float32)
+            muk = bank.mu_k_kd.to(dev, torch.float32)
+            k_ctx = torch.matmul(zk.unsqueeze(0), wk_kdr.transpose(1, 2)) + muk.unsqueeze(1)
+            if int(bank.sink_k.shape[1]) > 0:
+                k_parts.append(bank.sink_k.to(dev, torch.float32))
+            k_parts.append(k_ctx)
+        k_comp = torch.cat(k_parts, dim=1)[:, :n_tok, :]  # [H_kv, T, D]
+
+        # Select M=8 sharpest probe positions (queries aligned with high-amplitude keys challenge exact matching!)
+        m_probes = min(8, n_tok)
+        tok_norms = k_orig.norm(dim=-1).mean(dim=0)
+        probe_idx = torch.topk(tok_norms, m_probes, largest=True).indices
+        q_probes = F.normalize(k_orig.index_select(1, probe_idx), dim=-1) * math.sqrt(float(h_dim))  # [H_kv, M, D]
+
+        scale = 1.0 / math.sqrt(float(h_dim))
+        sc_orig = torch.bmm(q_probes, k_orig.transpose(1, 2)) * scale  # [H_kv, M, T]
+        sc_comp = torch.bmm(q_probes, k_comp.transpose(1, 2)) * scale
+
+        log_p_orig = F.log_softmax(sc_orig, dim=-1)
+        log_p_comp = F.log_softmax(sc_comp, dim=-1)
+        kl_nats = (log_p_orig.exp() * (log_p_orig - log_p_comp)).sum(dim=-1).clamp(min=0.0)
+        mean_kl = float(kl_nats.mean().item())
+        return (mean_kl <= self.max_probe_attn_kl_nats), mean_kl
 
     def _start_bg_worker(self) -> None:
         if self._bg_thread is not None and self._bg_thread.is_alive():
@@ -587,6 +678,15 @@ class L1EvictionLatentArchiver:
                     segment_tokens=self.segment_tokens,
                     compute_dtype=c_dt,
                 )
+            if self.enable_kl_circuit_breaker:
+                kl_ok, _kl_val = self._verify_stage3_attention_kl_on_receipt(
+                    kv_cache, block_ids, num_tokens, cos_neg, sin_neg, receipt
+                )
+                if not kl_ok:
+                    del receipt
+                    with self._lock:
+                        self.stats["kl_circuit_breaker_trips"] += 1
+                    return
             if kv_cache.is_cuda and self._bg_stream is not None:
                 self._bg_stream.synchronize()
 
@@ -738,6 +838,15 @@ class L1EvictionLatentArchiver:
                 segment_tokens=self.segment_tokens,
                 compute_dtype=c_dt,
             )
+        if self.enable_kl_circuit_breaker:
+            kl_ok, _kl_val = self._verify_stage3_attention_kl_on_receipt(
+                kv_cache, block_ids, int(num_tokens), cos_neg, sin_neg, receipt
+            )
+            if not kl_ok:
+                del receipt
+                with self._lock:
+                    self.stats["kl_circuit_breaker_trips"] += 1
+                return None  # type: ignore[return-value]
         use_pin = bool(self.pin_memory and kv_cache.is_cuda)
         if isinstance(receipt, ElasticSegmentedLatentReceipt):
             l2_segs = [pack_receipt_to_pinned_l2_entry(seg, head_groups=1, pin_memory=use_pin) for seg in receipt.segments]

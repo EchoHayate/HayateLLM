@@ -56,10 +56,11 @@
   - 在 `~4×` 压缩档（`G=2, seg=2048, r=512`，省 `75%` 显存，仅占 `FP8 KV` 一半显存）下，随机密钥信息损失仅 **`0.040 bits/token`**（对标 `FP8 E4M3 KV` 的 `0.037 bits/token`），逐词一致率 **`98.09%`**（与 `FP8` `98.09%` 完全相同），**随机密钥 `47/48 (97.92%)` 零差距追平 `Full BF16 KV`**，临床 40 药手册整句一致 `39/40`、剂量答对 **`36/40 (90.0%)`**。
 - **脚本与回执**：[`outlier_svd_lossless_ablation_a100.py`](../../experiments/hierarchical_cache_bench/outlier_svd_lossless_ablation_a100.py) · [`three_stage_gatekeeper_a100_validation.py`](../../experiments/hierarchical_cache_bench/three_stage_gatekeeper_a100_validation.py) · [`true_information_loss_and_zero_gap_study.py`](../../experiments/hierarchical_cache_bench/true_information_loss_and_zero_gap_study.py) · [`outlier-svd-l-plus-s-lossless-ablation-report.json`](../../artifacts/hierarchical_cache_v1/outlier-svd-l-plus-s-lossless-ablation-report.json) · [`three-stage-compressibility-gatekeeper-report.json`](../../artifacts/hierarchical_cache_v1/three-stage-compressibility-gatekeeper-report.json) · [`quantitative-information-loss-and-fp8-parity-report.json`](../../artifacts/hierarchical_cache_v1/quantitative-information-loss-and-fp8-parity-report.json)
 
-## Stage 26：单引擎零开关自动四档换挡 & `TTFT / TPOT` 延时与吞吐全维度对账
-- **单进程自动换挡**：同一 `HayateLLM` 实例内无需人工开关，平稳日志自动挂高压缩档（省 `87.4%` 显存），16K 随机密码本自动降档切 8 段（唤醒准确率 `45/48 = 93.8%`）。
-- **`TTFT / TPOT` 延时真相**：
-  - **`B=1` 单人独占整卡且对手热命中 HBM**：因每层多出字典投影与归并算子发射，单流 `TPOT = 24.01 ms/词`、`TTFT = 124.0 ms`，慢于原生 `FlashInfer FP8`（`TPOT 13.7 ms/词`、`TTFT 47.7–57.1 ms`）约 `1.75×`；
-  - **`B=1` 活跃租户 >23 个触发换出**：`HayateLLM` `TTFT` 稳在 **`124.0 ms`**，比 `vLLM FP8`（`4,126.5 ms`）和 `SGLang FP8`（`5,236.5 ms`）**快 `33.3×–42.2×`**；
+## Stage 26：单引擎零开关自动四档换挡、108-SM 单流解码提速 & 生产工程收官
+- **单进程自动换挡与三关在线闭环**：将第一关自信息熵分流、第二关 SVD 能量自动四档切分与第三关线程安全注意力 KL 微探针熔断器全链路串入 `L1EvictionLatentArchiver`（平稳日志自动挂高压缩档省 `87.4%` 显存，16K 随机密码本自动降档切 8 段唤醒准确率 `45/48 = 93.8%`，残次压缩自动熔断回退 `L1`）。
+- **108-SM `B=1` 解码加速与 `TTFT / TPOT` 延时真相**：
+  - **`B=1` 单人独占整卡且对手热命中 HBM**：将 `B=1` Split-K 网格从 `(1, 1, 16) = 16` 块（85% SM 闲置）升级为 `(1, 2, 64) = 128` 块 + 跨 36 层 L2 热暂存复用后，单流 `TPOT` 从 `24.01 ms/词` 压低至 **`18.26 ms/词`（`52.3 tok/s`，`+30.0%`）**，`TTFT = 127.85 ms`，距原生融合 `FlashInfer FP8`（`TPOT 13.65 ms/词`、`TTFT 47.7–57.1 ms`）仅剩 `4.6 ms/词` 字典投影差；
+  - **`B=1` 活跃租户 >23 个触发换出**：`HayateLLM` `TTFT` 稳在 **`127.85 ms`**，比 `vLLM FP8`（`4,126.5 ms`）和 `SGLang FP8`（`5,236.5 ms`）**快 `32.3×–41.0×`**；
   - **`B=32` 多租户并发**：即使在 16 租户未爆显存舒适区，`HayateLLM` 每步 `TPOT`（**`74.73 ms`**）也反超 `vLLM FP8`（`79.15 ms`）与 `SGLang FP8`（`101.69 ms`）；到 48 租户并发时，整批首字延时 `TTFT` 从对手的 `65.9–78.1s` 压至 **`1.23s`（快 `53.6×–63.5×`）**。
+- **开源生产工程收官**：新增 GitHub Actions 全量单测与死链检查 CI（[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)），并在 `openai_server.py` 实现客户端 TCP EOF 断连毫秒级 `abort_request` 块回收与 `/metrics` 指标暴露。
 - **脚本与回执**：[`auto_gearbox_and_latency_vs_vllm_sglang.py`](../../experiments/hierarchical_cache_bench/auto_gearbox_and_latency_vs_vllm_sglang.py) · [`auto-gearbox-and-3way-latency-ttft-tpot-report.json`](../../artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)
