@@ -68,3 +68,16 @@
   3. 实现 **`512` 词分块零 OOM 的第一关自信息熵在线计算**（`compute_chunked_lm_head_surprisal_nats`，支持跨分块隐状态无缝拼接），打通在线 Prefill 实时三关全闭环；
   4. 原生引擎新增 **`Qwen3MoeForCausalLM` 稀疏 MoE 架构**（静态图安全 3D `index_select + bmm` + 大批量专家分组 GEMM）与社区 **`FP8 (E4M3)` 权重自动反量化加载**（支持标量、逐通道与 `128×128` 二维块缩放），并补齐 CPU/macOS 跨平台无 Triton/FlashAttention 自动回退与 GitHub Actions 78 项单测绿灯 CI（[`test_tp_auto_archive_chunked_prefill_and_moe.py`](../../tools/test_tp_auto_archive_chunked_prefill_and_moe.py)）。
 - **脚本与回执**：[`auto_gearbox_and_latency_vs_vllm_sglang.py`](../../experiments/hierarchical_cache_bench/auto_gearbox_and_latency_vs_vllm_sglang.py) · [`auto-gearbox-and-3way-latency-ttft-tpot-report.json`](../../artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)
+
+## Stage 27（2026-12-20）：硬碰硬对决 2026-12 最新官方 SOTA `vLLM 0.35.0 (+ LMCache 0.5.9)` 与 `SGLang 1.0.1 (+ Kernel HiCache)`
+- **核心动机**（用户指出）：此前对标的 `vLLM 0.26.0` 与 `SGLang 0.5.x` 并非 2026 年 12 月最新最强 SOTA 版本；必须升级至官方最新正式版 **`vLLM 0.35.0`**（CUDA 13.0 + FlashInfer `0.7.6.post1` + Piecewise/Full CUDA Graph + 重构版异步 `OffloadingConnector`）、**`LMCache 0.5.9`**（CUDA-IPC 零拷贝多进程内存池）与 **`SGLang 1.0.1`**（CUDA 13.2 + 58 档 Piecewise Prefill CUDA Graph + `sglang-kernel 0.4.12` + `FlashInfer 0.7.7` + 零拷贝 UVA `hicache_io_backend="kernel"`），在独占 `A100 80GB PCIe` 上做零水分同台对决。
+- **核心实测结果（`CUDA 13` 同台）**：
+  1. **单模型 80GB 满卡百租户（`Qwen3-8B`，`B=128`，输出 `16,384` 词）**：
+     - 升级后的 **`HayateLLM v0.3.1`**（`0 GB` 主机内存）在 48 租户穿插 / 分组上提升至 **`444.2 / 535.6 tok/s`**，128 独立租户提升至 **`304.8 tok/s`（`53.75s`）**，单流 `B=1` `TPOT` 进一步压至 **`17.14 ms/词`**；
+     - 对比纯 GPU 版 `vLLM 0.35.0 FP8`（`31.8 / 70.0` 与 `26.6 tok/s`）与 `SGLang 1.0.1 FP8`（`31.7 / 85.3` 与 `26.5 tok/s`）：**快 `11.5× ~ 14.0×`**；
+     - 对比配齐 **`320 GiB` 预热锁页主机内存 + 独占 PCIe 4.0 x16** 的三套最强卸载引擎（`LMCache 0.5.9` `360.8 / 428.3`、`vLLM 0.35.0 Native Offload` `306.7 / 414.5`、`SGLang 1.0.1 Kernel HiCache` `296.0 / 431.1 tok/s`）：**48 租户穿插与分组双双反超 `1.23× ~ 1.50×`**（连此前落后 `1.21×` 的分组模式也一举翻盘反超 `1.24×`！），128 租户追平 `320 GiB` 版 `vLLM/SGLang`（`304.8` vs `304.8 / 294.8 tok/s`），且每卡省下 `320–420 GiB` 主机内存（诚实记录：若额外给单模型 `LMCache 0.5.9` 独占 `420 GiB` 内存，128 租户单轮扫描可达 `359.7 tok/s`，快 `1.18×`）。
+  2. **同卡 `3× 8B` 大模型混部物理带宽铁律（`2× Qwen3-8B + 1× Llama-3.1-8B`，48 个 32K 租户）**：
+     - 三套不同架构的顶级内存卸载引擎全部撞上单卡单根 PCIe 4.0 x16 物理带宽天花板：`vLLM 0.35.0 + LMCache 0.5.9` **`124.0 tok/s`**（`99.12s`）、`vLLM 0.35.0 + Native Offload` **`109.4 tok/s`**（`112.31s`）、`SGLang 1.0.1 + Kernel HiCache` **`107.4 tok/s`**（`114.44s`），纯 GPU 版仅 **`23.7–24.3 tok/s`**；
+     - **`HayateLLM v0.3.1`** 全程在 HBM 内直查，跑出 **`405.2 tok/s`（`30.33s`）**——比全部三套 SOTA 内存卸载混部**快 `3.27× ~ 3.77×`**，比纯 GPU **快 `16.67× ~ 17.10×`**，且省下 `192–240 GiB` 主机内存。
+  3. **冷启动含编译盈亏平衡（`32 × 32K` 新租户）**：`HayateLLM v0.3.1` 免前向 SVD 编译降至 **`2.85s`/租户**（`91.29s`），在 **`K = 2`（仅追问 1 次）** 含 100% 编译费（`266.23s`）即反超纯 GPU `vLLM 0.35.0 FP8`（`301.85s`），到 `K = 8` 快 **`3.31×`**（`369.24s` vs `1,222.39s`）；同时如实披露在单模型独占 `160–320 GB` 主机内存且短生命周期 `K <= 8` 下，`SGLang 1.0.1 Kernel HiCache`（`242.02s`）与 `LMCache 0.5.9`（`253.03s`）因免付编译费更快。
+- **脚本与回执**：[`sota_vllm035_sglang101_showdown.py`](../../experiments/hierarchical_cache_bench/sota_vllm035_sglang101_showdown.py) · [`sota_vllm035_sglang101_showdown.json`](../../artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json)

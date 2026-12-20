@@ -12,52 +12,57 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 
 ---
 
-## Headline Showdown — 单张 80GB A100 满载对决 `vLLM 0.26.0` 与 `SGLang`（含 `320 GB` 主机内存卸载基线）
+## Headline Showdown — 单张 80GB A100 满载对决最新 SOTA `vLLM 0.35.0 (+ LMCache 0.5.9)` 与 `SGLang 1.0.1 (+ Kernel HiCache)`
 
-在同一张物理 **NVIDIA A100-PCIE-80GB** 上将各家显存全部打满（`88%–95%` `nvidia-smi` 实测占用），同时对比 **纯 GPU 模式** 与 **开启 `320 GB` 主机内存卸载且 100% 预热进内存的最强基线**（`SGLang HiCache` 与 `vLLM 0.26.0 Native CPU Offload`）：
-实测回执与复现脚本：[满卡与混部回执 JSON](artifacts/hierarchical_cache_v1/full-80gb-card-saturation-and-3model-colocation-report.json) · [HiCache 与逆风对抗审计 JSON](artifacts/hierarchical_cache_v1/adversarial-hicache-coldstart-short1k-and-entropy-report.json) · [满卡压测脚本](experiments/hierarchical_cache_bench/full_80gb_card_saturation_showdown.py) · [逆风对抗脚本](experiments/hierarchical_cache_bench/adversarial_hicache_coldstart_and_negative_suite.py)
+在独占物理 **NVIDIA A100-PCIE-80GB**（`CUDA 13.0/13.2`）上将各家显存打满，直接硬碰硬对决 **2026 年 12 月最新官方 SOTA 正式版**——包括 `vLLM 0.35.0`（V1 异步调度 + `FlashInfer 0.7.6.post1` + Piecewise/Full CUDA Graph + 原生异步 `OffloadingConnector`）、`LMCache 0.5.9`（CUDA-IPC 零拷贝多进程内存池）与 `SGLang 1.0.1`（58 档 Piecewise Prefill CUDA Graph + `FlashInfer 0.7.7` + 零拷贝 GPU 核级 `hicache_io_backend="kernel"`），并为对手开启 **320–420 GB 预热锁页主机内存与独占 PCIe 4.0 x16 总线**：
+实测回执与复现脚本：[2026-12 最新 SOTA 对决回执 JSON](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [SOTA 压测脚本](experiments/hierarchical_cache_bench/sota_vllm035_sglang101_showdown.py) · [早期 v0.26/v0.5 回执 JSON](artifacts/hierarchical_cache_v1/full-80gb-card-saturation-and-3model-colocation-report.json)
 
 ### 1. 单模型把 80GB 整卡打满：单卡常驻 **128 个 32K 租户（410 万词）**（`Qwen3-8B`，`B=128`，输出 `16,384` 词）
 
-| 引擎（整卡 ~91%–95% 显存满载） | 实测显存 (`nvidia-smi`) | 额外占用主机内存 | 单卡 HBM 常驻 32K 租户 | 16 租户穿插 / 分组 (`tok/s`) | 48 租户穿插 / 分组 (`tok/s`) | 128 独立 32K 租户 (`tok/s`) |
+| 引擎（`CUDA 13` · 整卡满载） | 实测显存 (`nvidia-smi`) | 额外占用主机内存 | 单卡 HBM 常驻 32K 租户 | 16 租户穿插 / 分组 (`tok/s`) | 48 租户穿插 / 分组 (`tok/s`) | 128 独立 32K 租户 (`tok/s`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`HayateLLM`（常驻 L0 薄目录 + 权重字典）** | **77,629 MiB** | **`0 GB`** | **128 个（410 万词）** | **529.7** / 538.2 | **401.6** / 331.2 | 250.3 (`65.5s`) |
-| `Official SGLang (FP8) + HiCache` *(100% 预热进内存)* | 75,961 MiB | `320 GB` | HBM ~22 个 (+RAM) | — | 229.1 / **401.4** | **272.1** (`60.2s`) |
-| `Official vLLM 0.26.0 (FP8) + Native CPU Offload` *(预热)* | 77,103 MiB | `320 GiB` | HBM ~23 个 (+RAM) | — | 88.3 / 206.2 | 144.4 (`113.5s`) |
-| `Official vLLM 0.26.0 (FP8, 纯 GPU)` | 75,969 MiB | `0 GB` | ~23 个（75 万词） | 518.5 / **538.8** | 32.6 / 70.9 | 28.9 (`567.6s`) |
-| `Official SGLang (FP8, 纯 GPU)` | 76,733 MiB | `0 GB` | ~22 个（72 万词） | 460.1 / 464.1 | 27.9 / 47.2 | 24.7 (`663.5s`) |
-| `Official vLLM 0.26.0 (BF16, 纯 GPU)` | 74,727 MiB | `0 GB` | ~11 个（37 万词） | 27.4 / 137.0 | 27.3 / 65.1 | 27.3 (`599.9s`) |
+| **`HayateLLM v0.3.1`（C++17 分块 + 108-SM Split-K）** | **80,428 MiB** | **`0 GB`** | **128 个（410 万词）** | 479.3 / 563.3 | **444.2** / **535.6** | **304.8** (`53.75s`) |
+| `Official vLLM 0.35.0 (FP8) + LMCache 0.5.9` *(零拷贝 IPC 预热)* | 74,424 MiB | `320 / 420 GiB` | HBM ~23 个 (+RAM) | — | 360.8 / 428.3 | 58.3 *(320GiB)* / **359.7** *(420GiB, `45.55s`)* |
+| `Official vLLM 0.35.0 (FP8) + Native V1 Offload` *(预热)* | 74,072 MiB | `320 GiB` | HBM ~23 个 (+RAM) | — | 306.7 / 414.5 | **304.8** (`53.75s`) |
+| `Official SGLang 1.0.1 (FP8) + Kernel HiCache` *(预热)* | 74,669 MiB | `320 GB` | HBM ~22 个 (+RAM) | — | 296.0 / 431.1 | 294.8 (`55.57s`) |
+| `Official vLLM 0.35.0 (FP8, 纯 GPU)` | 73,434 MiB | `0 GB` | ~23 个（76 万词） | **558.3** / **570.2** | 31.8 / 70.0 | 26.6 (`615.58s`) |
+| `Official SGLang 1.0.1 (FP8, 纯 GPU)` | 76,195 MiB | `0 GB` | ~22 个（72 万词） | 518.1 / 533.4 | 31.7 / 85.3 | 26.5 (`618.88s`) |
+| `Official SGLang 1.0.1 / vLLM 0.35.0 (BF16, 纯 GPU)` | 76,085 / 79,977 MiB | `0 GB` | ~11 个（37 万词） | 37.1 / 160.6 · 27.5 / 142.4 | 29.1 / 61.4 · 26.3 / 66.3 | 29.0 / 27.4 |
 
-> **核心结论**：在没有每张卡额外配 300GB 主机内存的标准云容器/多卡节点上（注：8 卡 A100 节点若靠内存卸载装每卡 128 租户需 **`2.4 TB` 主机内存**），`HayateLLM` 吞吐比纯 GPU `vLLM/SGLang FP8` 快 **8.66× ~ 14.71×**；即便给对手开满 **320 GB 预热主机内存**，`HayateLLM`（**`0 GB` 主机内存、`0` PCIe 搬运**）在真实多用户随机穿插（48 租户）下仍比 `SGLang HiCache` 快 **1.75×**、比 `vLLM CPU Offload` 快 **4.55×**（而在人工按同租户排好队的分组批或单轮预热 DMA 下，独占 PCIe 的 `SGLang HiCache` 快 `1.09×–1.21×`）。
+> **核心结论**：当 16 个 32K 租户完全装进显存无需淘汰时，`vLLM 0.35.0 FP8` 原生核领先 `1.01×–1.16×`（因此 `HayateLLM` 默认对未淘汰热前缀保持原生 `L1` KV）；一旦活跃租户超过显存上限（48–128 租户），纯 GPU 版 `vLLM 0.35.0` 与 `SGLang 1.0.1` 吞吐暴跌 `18×`，**`HayateLLM v0.3.1` 快 `11.5× ~ 14.0×`**。即便给对手配齐 **`320 GiB` 预热锁页主机内存 + 独占 PCIe 4.0 x16**，`HayateLLM`（**`0 GB` 主机内存、`0` PCIe 流量**）在 48 租户穿插**与**分组两种模式下仍全面击败全部三套 SOTA 卸载引擎（比 `LMCache 0.5.9`、`vLLM 0.35.0 Native Offload`、`SGLang 1.0.1 Kernel HiCache` **快 `1.23× ~ 1.50×`**），在 128 租户下追平 `320 GiB` 版 `vLLM/SGLang`（`304.8` vs `304.8 / 294.8 tok/s`）并省下每卡 `320–420 GiB` 主机内存（8 卡节点省 `2.5–3.3 TB` 主机内存；仅给单模型独占 `420 GiB` 内存的 `LMCache 0.5.9` 在 128 租户单轮扫描下快 `1.18×`）。
 
 ### 2. 同一张 80GB A100 同时塞进 **3 个独立 8B 大模型**混部（`2× Qwen3-8B + 1× Llama-3.1-8B`，48 个 32K 租户、96 并发）
 
-3 份 8B 底座权重占去 `~45.6 GiB` 后，若走主机内存卸载，3 个引擎进程会同时争抢同一根 PCIe 4.0 x16 总线带宽；而 `HayateLLM` 将全卡 48 个 32K 租户 **100% 常驻显存**：
+3 份 8B 底座权重占去 `~45.8 GiB` 后，若走主机内存卸载，3 个引擎进程必须争抢**同一根物理 PCIe 4.0 x16 总线（`~22 GB/s` 物理上限）**；而 `HayateLLM` 将全卡 48 个 32K 租户 **100% 常驻显存**：
 
 | 单卡三模型混部方案（1× A100 80GB） | 整卡峰值显存 | 额外占用主机内存 | 各实例耗时（Qwen-A / Qwen-B / Llama-C） | 整卡并发总耗时 | 整卡聚合吞吐 | `HayateLLM` 领先倍数 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`HayateLLM`（全卡 48 租户常驻 HBM）** | **76,830 MiB** | **`0 GB`** | **34.62s / 34.62s / 33.09s** | **34.70s** | **354.2 tok/s** | — |
-| `Official SGLang FP8 + HiCache` *(预热进内存)* | 71,510 MiB | `192 GB` | 116.71s / 116.68s / 116.09s | 116.76s | 105.2 tok/s | **快 3.37×** |
-| `Official vLLM 0.26.0 FP8` *(纯 GPU)* | 72,140 MiB | `0 GB` | 501.68s / 501.68s / 481.78s | 501.72s | 24.5 tok/s | **快 14.46×** |
-| `Official SGLang FP8` *(纯 GPU)* | 75,186 MiB | `0 GB` | 570.15s / 570.10s / 547.73s | 570.19s | 21.6 tok/s | **快 16.40×** |
+| **`HayateLLM v0.3.1`（全卡 48 租户常驻 HBM）** | **76,048 MiB** | **`0 GB`** | **30.18s / 30.23s / 28.93s** | **30.33s** | **405.2 tok/s** | — |
+| `Official vLLM 0.35.0 FP8 + LMCache 0.5.9` *(预热)* | 71,517 MiB | `240 GiB` | 99.08s / 99.05s / 76.93s | 99.12s | 124.0 tok/s | **快 3.27×** |
+| `Official vLLM 0.35.0 FP8 + Native V1 Offload` *(预热)* | 72,102 MiB | `192 GiB` | 104.76s / 105.27s / 104.48s | 112.31s | 109.4 tok/s | **快 3.70×** |
+| `Official SGLang 1.0.1 FP8 + Kernel HiCache` *(预热)* | 72,668 MiB | `192 GB` | 114.15s / 114.10s / 113.32s | 114.44s | 107.4 tok/s | **快 3.77×** |
+| `Official SGLang 1.0.1 FP8` *(纯 GPU)* | 72,106 MiB | `0 GB` | 505.23s / 505.23s / 487.91s | 505.33s | 24.3 tok/s | **快 16.67×** |
+| `Official vLLM 0.35.0 FP8` *(纯 GPU)* | 71,716 MiB | `0 GB` | 517.37s / 517.39s / 492.66s | 517.49s | 23.7 tok/s | **快 17.10×** |
+
+> **物理带宽铁律验证**：可以看到无论采用多进程 CUDA-IPC（`LMCache 0.5.9`）、异步 DMA（`vLLM 0.35.0 OffloadingConnector`）还是 UVA 核级直拷（`SGLang 1.0.1 Kernel HiCache`），三套顶级主机内存卸载引擎在同卡三模型混部下全部撞上**同一堵物理 PCIe 4.0 x16 带宽墙（`107.4–124.0 tok/s`，搬运 `96 × 2.25 GiB` 耗时 `99–114s`）**；而 `HayateLLM` 全程运行在 `1,555–2,039 GB/s` 显存内（`405.2 tok/s`）。
 
 ---
 
 ## 何时不要使用潜空间/参数化权重缓存（逆风与诚实负结果披露）
 
-为了杜绝“只挑顺风局测试”，我们专门在 A100 上实测了对本方案**最不利**的四类逆风场景（[原始对抗回执 JSON](artifacts/hierarchical_cache_v1/adversarial-hicache-coldstart-short1k-and-entropy-report.json)）：
+为了杜绝“只挑顺风局测试”，我们直接拿最新 `vLLM 0.35.0 (+ LMCache 0.5.9)` 与 `SGLang 1.0.1 (+ Kernel HiCache)` 实测了对本方案**最不利**的逆风场景（[2026-12 SOTA 对决回执](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [早期逆风审计](artifacts/hierarchical_cache_v1/adversarial-hicache-coldstart-short1k-and-entropy-report.json)）：
 
 1. **只问 1 次就扔的纯冷启动长文档（`K = 1` 零复用）—— 严禁盲目同步编译**：
-   - 32 个全新 32K 租户从零冷启动，把全部免前向 SVD 归档耗时（`99.34s`，折合 `3.10s`/租户）100% 计入前台总耗时：
-   - **`K = 1`（问 1 次即丢弃）**：若强行同步编译全部文档，总耗时 `244.67s`，比纯 GPU `vLLM 0.26.0 FP8`（`139.78s`）**慢 `1.75×`（净亏）**；而按惰性 `L1` 策略对未淘汰单次请求不编译则为 `145.33s`（基本打平）。
+   - 32 个全新 32K 租户从零冷启动，把全部免前向 SVD 归档耗时（`91.29s`，折合 **`2.85s`/租户**）100% 计入前台总耗时：
+   - **`K = 1`（问 1 次即丢弃）**：若强行同步编译全部文档，总耗时 `235.74s`，比 `vLLM 0.35.0`（纯 GPU `156.88s` / `LMCache 0.5.9` `139.17s`）**慢 `1.50×–1.69×`（净亏）**；而按惰性 `L1` 策略对未淘汰单次请求不编译则为 **`144.45s`**（反超纯 GPU `vLLM 0.35.0` 的 `156.88s`）。
    - **完整冷启动含编译累计耗时曲线（32 个 32K 租户）**：
-     - **`K = 1`**：`vLLM FP8` **`139.8s`** < `SGLang HiCache (160GB RAM)` `177.5s` < `HayateLLM (含编译)` `244.7s` *(亏)*
-     - **`K = 2`（第 1 次追问）**：**`HayateLLM`（`280.0s`，含全部编译费）正式反超纯 GPU `vLLM FP8`（`283.6s`）！**（`SGLang HiCache` `192.9s`）
-     - **`K = 4`**：`HayateLLM` **`325.5s`** vs `vLLM FP8` **`592.1s`（快 `1.82×`）**（`SGLang HiCache` `223.9s`）
-     - **`K = 8`**：`HayateLLM` **`416.6s`** vs `vLLM FP8` **`1,202.5s`（快 `2.89×`）**（`SGLang HiCache` `285.5s`）
-   - *工程选型准则*：如果单机只跑 1 个模型、主机富裕几百 GB 内存且对话轮数较少（`K <= 8`），直接用 `SGLang HiCache` 主机内存 DMA 无需付 SVD 编译费；`HayateLLM` 的核心主战场是**多轮常驻长记忆/共享知识库（无需耗费 TB 级主机内存）、高密度容器以及单卡多模型混部**。
+     - **`K = 1`**：`vLLM 0.35 + LMCache 0.5.9` **`139.2s`** · `SGLang 1.0.1 Kernel HiCache` `142.1s` · `vLLM 0.35 纯 GPU` `156.9s` < `HayateLLM (含编译)` `235.7s` *(同步强编亏；惰性 L1 `144.5s`)*
+     - **`K = 2`（第 1 次追问）**：**`HayateLLM`（`266.2s`，含 100% 编译费）正式反超纯 GPU `vLLM 0.35.0 FP8`（`301.9s`，快 `1.13×`）！**（`LMCache 0.5.9` `151.3s`，`SGLang 1.0.1 HiCache` `155.0s`）
+     - **`K = 4`**：`HayateLLM` **`300.5s`** vs `vLLM 0.35.0 FP8` **`627.9s`（快 `2.09×`）**（`SGLang 1.0.1 HiCache` `184.0s`，`LMCache 0.5.9` `205.1s`）
+     - **`K = 8`**：`HayateLLM` **`369.2s`** vs `vLLM 0.35.0 FP8` **`1,222.4s`（快 `3.31×`）**（`SGLang 1.0.1 HiCache` `242.0s`，`LMCache 0.5.9` `253.0s`）
+   - *工程选型准则*：如果单机只跑 1 个模型、主机富裕几百 GB 内存且会话很短（`K <= 8`），直接用 `Kernel HiCache` / `LMCache 0.5.9` 内存 DMA 无需付 `2.85s` SVD 归档费；`HayateLLM` 的核心主战场是**多轮常驻长记忆/共享知识库（零主机内存膨胀）、高密度云卡以及单卡多模型混部**。
 2. **短上下文场景（`<= 2K–4K` tokens）—— 直接走原生 `L1` 分页 KV**：
-   - 在 `128` 租户 × `1,024` 词短对话（256 条并发请求，总 KV 仅 `9.4 GiB`，各引擎 100% 装进显存）下，`vLLM 0.26.0 FP8` 达 **`4,435.4 tok/s`**，`SGLang FP8` 达 **`4,262.9 tok/s`**，`HayateLLM` 原生 BF16 `L1` KV 达 **`3,889.5 tok/s`**；若在 `1K` 短句上强开 `rank=384` 薄目录投影，反而跌至 **`2,156.9 tok/s`（慢 `1.80×`）**。因此引擎默认强制要求 `min_archive_tokens >= 4096`。
+   - 在 `128` 租户 × `1,024` 词短对话（256 条并发请求，全部装进显存）下，`vLLM 0.35.0 FP8` / `SGLang 1.0.1 FP8` 相比 `HayateLLM` 原生 BF16 `L1` KV 领先约 `10%–14%`（64 词输出 `1,698.5` / `1,636.9` vs `1,490.9 tok/s`；128 词输出 `4,435.4` / `4,262.9` vs `3,889.5 tok/s`）；若在 `1K` 短句上强开 `rank=384` 薄目录投影则会慢 `1.80×–2.20×`。因此引擎默认强制设定 `min_archive_tokens >= 4096`。
 3. **精确信息损失账单与 `FP8` 同级无损边界**（[精确信息损失报告](artifacts/hierarchical_cache_v1/quantitative-information-loss-and-fp8-parity-report.json) · [三关全自动守门员报告](artifacts/hierarchical_cache_v1/three-stage-compressibility-gatekeeper-report.json)）：
    - 对零冗余随机字符串强行单字典极限压缩必然有损（`16K` 随机密码账本压 `33.5×` 至 `r=192` 仅 `23/48`，抠回被砍维度 Top `3%` 极值 `L+S` 可拉回 `40/48 = 83.3%`；`23.3K` 40 药临床手册不切段硬压 `18×` 掉至 `11/40`）。
    - 通过内置**三关全自动可压缩性守门员**（[`compressibility_gatekeeper.py`](tinyvllm/lora/compressibility_gatekeeper.py)：第一关 Prefill 词元自信息熵 $-\log_2 P(x_t|x_{<t})$ 分流 -> 第二关 SVD 奇异值能量谱自动切段 -> 第三关 微探针 KL 散度超标跳闸回退 `L1`），`HayateLLM` 给出清晰的**三档压缩率-失真曲线**，并在 **`~4×` 压缩（省 `75%` 显存，仅占 `FP8 KV` 一半显存）** 档位达到与工业界 `FP8 E4M3 KV` 完全一致的工程无损表现：
@@ -70,16 +75,16 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 | **`HayateLLM` 双弹性均衡档 (`G=4, seg=2048, r=384`)** | **`7.05×` (`-85.8%`)** | `0.200 bits/tok` · `92.16%` · `44–46/48` | `0.514 bits/tok` · `36/40` · **`34/40 (85.0%)`** |
 | **`HayateLLM` 极密百租户档 (`G=4, single, r=384`)** | **`16.9–18.0×` (`-94.4%`)** | `0.466 bits/tok` · `93.86%` · `43/48 (89.6%)` | *第二关检出能量 `90.1% < 92%` 自动切段拦截* |
 
-4. **首字延时 `TTFT` 与每词间隔 `TPOT` 分水岭：单人独占（`B = 1`）vs 多租户并发（`B = 32+`）**（[三方延时与自动换挡回执](artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)）：
-   - 当**仅 1 个用户（`B = 1`）独占整张 80GB A100** 且缓存刚好热驻显存时，A100 的 `2,039 GB/s` 带宽严重过剩；经过 128 块细粒度 Split-K 打满 108 个 SM + 跨层 L2 热暂存复用（`24.01 → 18.26 ms/词`）后，每层字典投影相比高度融合的 `FlashInfer FP8` 仍多花约 `~4.6 ms/词`（`18.26 ms` vs `13.65 ms`）；
-   - 一旦进入**多用户并发（`B = 32+`）**（显存带宽成为瓶颈）或活跃租户超过 `23` 个触发换出，`HayateLLM` 在 **`TTFT`、`TPOT` 与总吞吐上全面反超**：
+4. **首字延时 `TTFT` 与每词间隔 `TPOT` 分水岭：单人独占（`B = 1`）vs 多租户并发（`B = 32+`）**（[2026-12 SOTA 延时回执](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [自动换挡回执](artifacts/hierarchical_cache_v1/auto-gearbox-and-3way-latency-ttft-tpot-report.json)）：
+   - 当**仅 1 个用户（`B = 1`）独占整张 80GB A100** 且缓存热驻显存时，我们的 108-SM Split-K 解码核在 `CUDA 13` 下达到 **`17.14 ms/词` `TPOT`**（`54.6 tok/s`，开零显存投机 `94–135 tok/s`），与 `vLLM 0.35.0`（`13.42 ms`）/ `SGLang 1.0.1`（`13.89 ms`）仅差 **`3.7 ms/词`**；
+   - 一旦进入**多用户并发（`B = 32+`）**或活跃租户超过 `23` 个，`HayateLLM` 同时消除了纯 GPU 重算卡顿（`65.8–66.6s` 首字）与 `320 GB` 主机内存 PCIe 搬运卡顿（每批 `B = 32` 搬 `72 GiB` 需 `3.2–3.4s` 首字）：
 
-| `32K` 延时与吞吐场景（`Qwen3-8B` · 1× A100 80GB） | 引擎 | 首字延时 `TTFT`（越低越好） | 每词间隔 `TPOT`（越低越好） | 总吞吐 (`tok/s`) | 客观结论 |
+| `32K` 延时与吞吐场景（`Qwen3-8B` · `CUDA 13` · 1× A100 80GB） | 引擎 | 首字延时 `TTFT`（越低越好） | 每词间隔 `TPOT`（越低越好） | 总吞吐 (`tok/s`) | 客观结论 |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`B = 1` 单人独占（热驻 HBM）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM` (108-SM Split-K)** | **47.7 / 57.1 ms**<br>127.9 ms | **13.75 / 13.65 ms/词**<br>18.26 ms/词 | **71.4 / 71.5**<br>52.3 *(开投机 94–135)* | **对手快 `1.34×`**<br>*(单流带宽过剩，`4.6 ms` 字典投影差)* |
-| **`B = 1` 单人提问（>23 活跃租户，触发淘汰）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 5,236.5 / 4,126.5 ms<br>**127.9 ms** | —<br>**18.26 ms/词** | 18.3 / 21.8<br>**52.3** | **`HayateLLM` 首字快 `32.3×–41.0×`** |
-| **`B = 32` 并发（16 租户未爆显存舒适区）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | **877.7** / 1,297.1 ms<br>1,146.2 ms | 101.69 / 79.15 ms/步<br>**74.73 ms/步** | 297.0 / 360.9<br>**385.1** | **`HayateLLM` 并发 `TPOT` 与吞吐双赢** |
-| **`B = 32` 并发（48 活跃租户真实并发）** | `SGLang FP8` / `vLLM 0.26 FP8`<br>**`HayateLLM`** | 78,118 / 65,875 ms<br>**1,229.3 ms** | —<br>**116.85 ms/步** | 45.2 / 53.2<br>**254.9** *(`B=128` 达 `401.6`)* | **`HayateLLM` 首字快 `53.6×–63.5×`** |
+| **`B = 1` 单人独占（热驻 HBM）** | `SGLang 1.0.1` / `vLLM 0.35.0 FP8`<br>**`HayateLLM v0.3.1` (108-SM Split-K)** | **29.6 / 30.7 ms**<br>169.2 ms *(48槽 `127.9ms`)* | **13.89 / 13.42 ms/词**<br>17.14 ms/词 | **71.4 / 73.8**<br>54.6 *(开投机 94–135)* | **对手快 `1.30×`**<br>*(单流带宽过剩，`3.7 ms` 字典投影差)* |
+| **`B = 1` 单人提问（>23 活跃租户，淘汰/卸载）** | `SGLang 1.0.1` / `vLLM 0.35.0` *(纯 GPU)*<br>`Kernel HiCache` / `LMCache 0.5.9` / `vLLM Offload` *(+320GB RAM)*<br>**`HayateLLM v0.3.1` (`0 GB` RAM)** | 4,087.4 / 4,145.3 ms<br>**110.5 / 141.6 / 166.0 ms**<br>**169.2 ms** | 13.85 / 13.45 ms/词<br>**13.84 / 13.32 / 13.22 ms**<br>**17.14 ms/词** | 21.9 / 21.9<br>**68.5 / 69.8 / 69.4**<br>**54.6** | **首字比纯 GPU 快 `24.2×–24.5×`**<br>*(以 `0 GB` 内存追平 320GB PCIe 首字)* |
+| **`B = 32` 并发（16 租户未爆显存舒适区）** | `SGLang 1.0.1` / `vLLM 0.35.0 FP8`<br>**`HayateLLM v0.3.1`** | **505.9 / 603.2 ms**<br>2,291.6 ms *(48槽 `1,146ms`)* | 89.24 / 78.53 ms/步<br>**64.94 ms/步** | 346.0 / 387.3<br>**388.6** | **`HayateLLM` 并发 `TPOT` 最快 (`64.9ms`)** |
+| **`B = 32` 并发（48–128 活跃租户真实并发）** | `SGLang 1.0.1` / `vLLM 0.35.0` *(纯 GPU)*<br>`Kernel HiCache` / `vLLM Offload` / `LMCache 0.5.9` *(+320GB RAM)*<br>**`HayateLLM v0.3.1` (`0 GB` RAM)** | 65,778 / 66,624 ms<br>3,358.2 / 3,425.5 / 3,218.0 ms<br>**2,258.3 ms** | 92.18 / 87.21 ms/步<br>89.22 / 83.43 / 72.75 ms<br>**97.83 ms/步** | 52.9 / 52.7<br>278.9 / 292.1 / **328.8**<br>279.0 *(**`444.2`** @ B=128)* | **首字比纯 GPU 快 `29.5×`；**<br>**比 320GB 内存卸载快 `1.42×–1.52×`** |
 
 5. **模型架构与硬件代际边界（`70B+ GQA` vs `DeepSeek MLA`、`A100` vs `H100 / RDMA` 内存池）**：
    - **主流 `GQA` 大模型更刚需，但原生 `MLA` 红利缩水**：在 80 层 `Qwen2.5-72B` 等 GQA 大模型上，单条 32K BF16/FP8 KV 高达 `10 GiB / 5 GiB`（比 8B 膨胀 `2.2×`），`TP=4` 零额外通信薄目录与参数化缓存在大模型多租户场景收益更显著（`BBH` 同批快 `4.02×`）；反之，像 `DeepSeek-V2/V3` 这类预训练阶段已将 KV 压入 `512` 维潜向量的 `MLA` 架构，事后 SVD 的额外压缩空间会收窄至 `~1.5×–2×`。
@@ -127,7 +132,7 @@ python example.py --model Qwen/Qwen3-8B --demo latent-archive
 
 | 实验 | 工作负载 | 对照与结果 |
 | :--- | :--- | :--- |
-| **单卡 80GB 满载百租户 + HiCache 对照 & 同卡三模型混部** | Qwen3-8B & Llama-3.1-8B · 1× A100 80GB (`91%–95%` 满载) | **常驻 128 个 32K 租户（410 万词，`0 GB` 主机内存）**：48 租户穿插 **`401.6 tok/s`**（快纯 GPU `vLLM FP8` `12.32×`、`SGLang FP8` `14.39×`、快 `320GB SGLang HiCache` **`1.75×`**、快 `320GiB vLLM CPU Offload` **`4.55×`**）；**同卡 3×8B 模型混部**：**`354.2 tok/s`**（快 `SGLang HiCache` **`3.37×`**、纯 GPU `vLLM/SGLang FP8` **`14.46× / 16.40×`**） |
+| **单卡 80GB 满载百租户 + 最新 SOTA 对决 & 同卡三模型混部** | Qwen3-8B & Llama-3.1-8B · 1× A100 80GB (`CUDA 13`) | **常驻 128 个 32K 租户（410 万词，`0 GB` 主机内存）**：48 租户 **`444.2 / 535.6 tok/s`**（快纯 GPU `vLLM 0.35.0` / `SGLang 1.0.1` **`14.0×`**，快 `320GB` `LMCache 0.5.9` / `vLLM Native Offload` / `SGLang Kernel HiCache` **`1.23× ~ 1.50×`**）；**同卡 3×8B 模型混部**：**`405.2 tok/s`**（快三套主机内存卸载 **`3.27× ~ 3.77×`**、快纯 GPU **`16.7× ~ 17.1×`**） |
 | **55% 等显存三方同台 & 在线 SSE 流式** | Qwen3-8B & Llama-3.1-8B · A100 55% 显存 · 8/16 租户 32K + 128 并发 SSE | **全格子胜出**：Qwen3-8B 8 租户 **`516.7 / 515.9 tok/s`**（超 `vLLM 0.26.0 FP8` `170.8 / 487.8` 与 `SGLang FP8` `98.8 / 398.3`），Llama-3.1-8B **`560.3 / 561.6 tok/s`**；多进程分离 128 并发 SSE **`429.7 tok/s`**（中位 `TTFT −21.4%`） |
 | **`4× A100` 原生 `TP=4` C++17 + 图内 Philox 随机采样** | Qwen3-8B · 4× A100 80GB · `temp=0.7, top_p=0.9, top_k=50` | 冷启建图 **`25.21s`**，纯解码 **`887.5 tok/s`**，32K 端到端 **`808.3 tok/s`**（开随机采样 **`804.7 tok/s`**） |
 | **JSON Schema 位掩码解码 & C++17 零显存投机** | Qwen3-8B · 32 例临床抽取 + `B=1` 代码重构 & 32K `L0` 引用 | 合规率与精确提取 **`32/32 = 100%`**，吞吐 **`1,995.7 tok/s`**（略超 `SGLang XGrammar` `1,983.4`）；`K=5` 零显存投机 **`1.64×`**（32K `L0` 引用快 **`1.88×`**） |
