@@ -424,6 +424,11 @@ class ArchivedTopicEntry:
     last_swap_ms: float = 0.0
     hit_count: int = 0
     segment_tokens_used: int = 0
+    head64: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.head64 and self.prefix_tokens:
+            self.head64 = self.prefix_tokens[:64]
 
     @property
     def l2_entry(self) -> PinnedLatentDirectoryHostEntry:
@@ -452,11 +457,13 @@ class L1EvictionLatentArchiver:
         enable_kl_circuit_breaker: bool = False,
         max_probe_attn_kl_nats: float = 0.25,
         enable_online_stage1_gate: bool = False,
+        min_reuse_hits: int = 1,
     ):
         self.max_l0_slots = int(max_l0_slots)
         self.max_l2_entries = int(max_l2_entries)
         self.min_archive_tokens = int(min_archive_tokens)
         self.keep_tail_tokens = int(keep_tail_tokens)
+        self.min_reuse_hits = max(1, int(min_reuse_hits))
         self.layer_group_size = int(layer_group_size)
         self.rank_k = int(rank_k)
         self.rank_v = int(rank_v)
@@ -945,10 +952,13 @@ class L1EvictionLatentArchiver:
         with self._lock:
             best_entry: ArchivedTopicEntry | None = None
             p_len_in = len(prompt_tokens)
+            if p_len_in <= self.min_archive_tokens or not self._l2_store:
+                return prompt_tokens, 0
+            p_head64 = tuple(int(t) for t in prompt_tokens[:64])
             for entry in self._l2_store.values():
                 n_t = entry.num_tokens
                 if p_len_in > n_t and n_t > (best_entry.num_tokens if best_entry else 0):
-                    if tuple(prompt_tokens[:n_t]) == entry.prefix_tokens:
+                    if p_head64 == entry.head64 and tuple(int(t) for t in prompt_tokens[:n_t]) == entry.prefix_tokens:
                         best_entry = entry
 
             if best_entry is None:

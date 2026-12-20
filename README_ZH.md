@@ -15,7 +15,7 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 ## Headline Showdown — 单张 80GB A100 满载对决最新 SOTA `vLLM 0.35.0 (+ LMCache 0.5.9)` 与 `SGLang 1.0.1 (+ Kernel HiCache)`
 
 在独占物理 **NVIDIA A100-PCIE-80GB**（`CUDA 13.0/13.2`）上将各家显存打满，直接硬碰硬对决 **2026 年 12 月最新官方 SOTA 正式版**——包括 `vLLM 0.35.0`（V1 异步调度 + `FlashInfer 0.7.6.post1` + Piecewise/Full CUDA Graph + 原生异步 `OffloadingConnector`）、`LMCache 0.5.9`（CUDA-IPC 零拷贝多进程内存池）与 `SGLang 1.0.1`（58 档 Piecewise Prefill CUDA Graph + `FlashInfer 0.7.7` + 零拷贝 GPU 核级 `hicache_io_backend="kernel"`），并为对手开启 **320–420 GB 预热锁页主机内存与独占 PCIe 4.0 x16 总线**：
-实测回执与复现脚本：[2026-12 最新 SOTA 对决回执 JSON](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [SOTA 压测脚本](experiments/hierarchical_cache_bench/sota_vllm035_sglang101_showdown.py) · [早期 v0.26/v0.5 回执 JSON](artifacts/hierarchical_cache_v1/full-80gb-card-saturation-and-3model-colocation-report.json)
+实测回执与复现脚本：[2026-12 最新 SOTA 对决回执 JSON](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [真实开源 Mooncake + LongBench + ShareGPT 变长轨迹回执 JSON](artifacts/hierarchical_cache_v1/real_world_mooncake_and_longbench_sota_showdown.json) · [SOTA 压测脚本](experiments/hierarchical_cache_bench/sota_vllm035_sglang101_showdown.py) · [真实变长轨迹脚本](experiments/hierarchical_cache_bench/real_world_mooncake_and_longbench_sota_showdown.py) · [早期 v0.26/v0.5 回执 JSON](artifacts/hierarchical_cache_v1/full-80gb-card-saturation-and-3model-colocation-report.json)
 
 ### 1. 单模型把 80GB 整卡打满：单卡常驻 **128 个 32K 租户（410 万词）**（`Qwen3-8B`，`B=128`，输出 `16,384` 词）
 
@@ -45,6 +45,30 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 | `Official vLLM 0.35.0 FP8` *(纯 GPU)* | 71,716 MiB | `0 GB` | 517.37s / 517.39s / 492.66s | 517.49s | 23.7 tok/s | **快 17.10×** |
 
 > **物理带宽铁律验证**：可以看到无论采用多进程 CUDA-IPC（`LMCache 0.5.9`）、异步 DMA（`vLLM 0.35.0 OffloadingConnector`）还是 UVA 核级直拷（`SGLang 1.0.1 Kernel HiCache`），三套顶级主机内存卸载引擎在同卡三模型混部下全部撞上**同一堵物理 PCIe 4.0 x16 带宽墙（`107.4–124.0 tok/s`，搬运 `96 × 2.25 GiB` 耗时 `99–114s`）**；而 `HayateLLM` 全程运行在 `1,555–2,039 GB/s` 显存内（`405.2 tok/s`）。
+
+### 3. 真实开源线上变长轨迹与自然语言语料实测（`Mooncake FAST'25` + `THUDM/LongBench` + `ShareGPT`，自然 `<eos>`）
+
+为彻底消除“固定 32K 长度 + 固定吐词长度”评测偏差，我们直接使用**五组真实开源变长工作负载**（输入长度横跨 `98 ~ 32,128` 词元，`LongBench` + `ShareGPT` 开启 `ignore_eos=False` 自然 `<eos>` 结束并计算官方 `LongBench` QA F1）：
+- **Suite 1（`Mooncake FAST'25` 原生连续 `toolagent_trace`）**：前 512 条未改动线上 Agent 请求（`892 ~ 29,265` 词，中位 `6,453`，`30.1% < 4K`）。
+- **Suite 2（`Mooncake FAST'25` 多轮 `conversation_trace` + `25% ShareGPT`）**：按真实时间戳排序的长会话与冷启动请求穿插 `<2.2K` 人类短对话（512 条，`98 ~ 32,128` 词，中位 `12,287`）。
+- **Suite 3（未爆 FP8 显存边界：`LongBench` 64 篇真实变长文档 + `ShareGPT`）**：64 篇真实问答长文（`7,595 ~ 17,785` 词，共 `65.8 万` 唯一词元 = `~44 GiB` FP8 KV < `58 GiB` 显存池），4 波次共 `340` 请求，自然 `<eos>` + 官方 QA F1。
+- **Suite 4（超 80GB 显存容量：`LongBench` 128 篇真实变长文档 + `ShareGPT`）**：横跨 `hotpotqa` / `musique` / `2wikimqa` / `multifieldqa_en` / `qasper` 的 128 篇真实长文（`10,561 ~ 21,897` 词，**`190.5 万` 唯一词元 = `130.8 GiB` FP8 KV > 80GB 显存 `2.25×`**），4 波次 `640` 请求（短答案平均仅 `~24` 词），**100% 从零冷启动并将在线 SVD 编译耗时全额计入总时间**。
+- **Suite 5（单卡 `3× 8B` 多模型混部跑真实变长 `LongBench` + `ShareGPT`）**：单张 80GB A100 同时混部 `2× Qwen3-8B + 1× Meta-Llama-3.1-8B-Instruct`，承载 **72 篇真实变长 `LongBench` 文档（`10,970 ~ 21,309` 词，共 `102.2 万` 真实词元）** + `ShareGPT` 短对话（`168` 并发请求，`max_tokens=128` 自然 `<eos>`，由真实模型 KV 经免前向 SVD 编译常驻 HBM）。
+
+| 引擎（`CUDA 13` · 真实变长自然语言负载） | 额外主机内存 | Suite 1 `Mooncake` ToolAgent (`512` 条) | Suite 2 `Mooncake` + `ShareGPT` (`512` 条) | Suite 3 `LongBench` 64 篇 (`<58G` · QA F1) | Suite 4 `LongBench` 128 篇 (`130.8G` KV 超显存)<br>含冷启/编译总耗时 · 热态 W2–4 · 稳态 F1 | Suite 5 单卡 `3× 8B` 混部真实 `LongBench` (`72` 篇)<br>整卡并发耗时（聚合 `tok/s`） |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`HayateLLM v0.3.1`（`2-Hit` 抗扫描过滤）** | **`0 GB`** | `353.6s` (`94.0 tok/s`)<br>*(比 1-Hit **快 `2.08×`**)* | `858.3s` (`57.1 tok/s`) | `318.4s` · F1 `47.3 / 43.3` | `722.0s` · 稳态 W3–4 `67.4s` (`189.1 tok/s`) · F1 **`44.78`** | **`60.09s` (`357.8 tok/s`)** |
+| **`HayateLLM v0.3.1`（`1-Hit` 首次驱逐即压）** | **`0 GB`** | `736.7s` (`45.1 tok/s`) | `1,105.4s` (`44.3 tok/s`) | `257.1s` · 热态 `48.3s` · F1 `48.5 / 43.0` | **`553.9s`** *(含 241.9s SVD)* · 热态 **`104.5s`** (`66.1s` W3–4) · F1 **`44.78`** | *(常驻 L0 同为 `60.09s`)* |
+| `vLLM 0.35.0 FP8 + LMCache 0.5.9` *(IPC)* | `240 GiB` | `256.9s` (`129.4`) | `267.7s` (`183.0`) | `71.8s` · 热态 `11.9s` · F1 `49.2 / 44.1` | **`218.7s`** · 热态 **`31.4s`** (`553.4 tok/s`) · F1 `49.23` | `68.32s` (`314.8 tok/s`, 我方**快 `1.14×`**) |
+| `vLLM 0.35.0 FP8 + Native V1 Offload` | `192–240 GiB` | **`254.4s` (`130.7`)** | **`265.1s` (`184.8`)** | **`71.4s`** · 热态 **`11.7s`** · F1 `49.0 / 44.4` | `224.8s` · 热态 `38.6s` (`445.6 tok/s`) · F1 `49.23` | `72.52s` (`296.5 tok/s`, 我方**快 `1.21×`**) |
+| `SGLang 1.0.1 FP8 + Kernel HiCache` | `192–240 GB` | `272.5s` (`122.0`) | `282.3s` (`173.5`) | `74.7s` · 热态 `13.0s` · F1 `48.7 / 43.8` | `234.1s` · 热态 `37.4s` (`464.7 tok/s`) · F1 `45.96` | `79.97s` (`268.9 tok/s`, 我方**快 `1.33×`**) |
+| `vLLM 0.35.0 FP8` *(纯 GPU)* | `0 GB` | `268.4s` (`123.9`) | `271.7s` (`180.3`) | `72.1s` · 热态 **`11.7s`** · F1 `49.2 / 44.4` | `793.2s` · 热态 `603.2s` (`28.6 tok/s`) · F1 `49.23` | `266.76s` (`80.6 tok/s`, 我方**快 `4.44×`**) |
+| `SGLang 1.0.1 FP8` *(纯 GPU)* | `0 GB` | `279.0s` (`119.2`) | `281.2s` (`174.2`) | `72.5s` · 热态 `11.9s` · F1 `48.7 / 43.8` | `741.9s` · 热态 `547.2s` (`31.7 tok/s`) · F1 `47.35` | `292.21s` (`73.6 tok/s`, 我方**快 `4.86×`**) |
+
+> **真实变长流量客观分界线（不报喜不报忧）**：
+> 1. **活跃工作集未超出 `58 GiB` FP8 显存池时（Suites 1–3）**：`Mooncake` 真实线上轨迹的相邻轮次时间间隔很近、且 64 篇 `LongBench`（`44 GiB` FP8 KV）完全装进显存不触发淘汰，此时原生 `FP8` 前缀缓存直接命中最快（领先 `1.28×–3.24×`）；而我们的 **C++17 `2-Hit` 抗扫描幽灵过滤器**在 `Mooncake` 上把无效单次 `K=1` SVD 编译砍掉 **`15.6×`（`401.7s → 25.8s`，提速 `2.08×`）**。
+> 2. **真实变长文档超出单卡 80GB 显存且不配百 GB 主机内存时（Suite 4，`130.8 GiB` FP8 KV，`0 GB` 内存卸载）**：哪怕**从零冷启动并背上全部 `241.9s` 在线 SVD 编译费**，`HayateLLM`（总耗时 `553.9s`，热态 `104.5s` / 稳态 `66.1s`）依然比纯 GPU 版 `vLLM 0.35.0` 和 `SGLang 1.0.1` **端到端快 `1.34×–1.43×`、多轮热态复用快 `5.24×–5.90×`**；若单模型独占 `240 GiB` 主机内存且仅做 `K=4` 极短答案（`~24` 词）问答，则 `LMCache 0.5.9` / `HiCache` 内存 DMA 更快（热态 `31.4–38.6s`）。
+> 3. **单卡混部 3 个 8B 模型承载真实变长 `LongBench` + `ShareGPT` 时（Suite 5，72 篇真实长文，自然 `<eos>`）**：`HayateLLM`（**`0 GB` 主机内存，`357.8 tok/s`**）同时击败配齐 `192–240 GB` 主机内存的 **`LMCache 0.5.9`、`vLLM Native Offload`、`SGLang Kernel HiCache`（快 `1.14×–1.33×`）** 与纯 GPU 基线（**快 `4.44×–4.86×`**）。
 
 ---
 

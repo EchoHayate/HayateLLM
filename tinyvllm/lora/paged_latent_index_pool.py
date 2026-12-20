@@ -2701,7 +2701,9 @@ def _scatter_slab_into_pools(
         dp = dir_pools[g_idx]
         alloc = prealloc_blocks[g_idx]
         n_blk = len(alloc)
-        if n_blk > 0 and (alloc[-1] - alloc[0] == n_blk - 1) and rk == dp.r_pad and rv == dp.r_pad:
+        rk_g = int(dmap["qk"].shape[1])
+        rv_g = int(dmap["qv"].shape[1])
+        if n_blk > 0 and (alloc[-1] - alloc[0] == n_blk - 1) and rk_g == dp.r_pad and rv_g == dp.r_pad:
             p0, p1 = alloc[0], alloc[-1] + 1
             tot_cap = n_blk * dp.block_size
             i8_dsts.append(dp.z_k_qblocks[p0:p1].view(tot_cap, dp.r_pad)[:ctx_len])
@@ -2717,9 +2719,13 @@ def _scatter_slab_into_pools(
                 t0 = bi * dp.block_size
                 t1 = min(t0 + dp.block_size, ctx_len)
                 sp = t1 - t0
-                i8_dsts.append(dp.z_k_qblocks[phys_b, :sp, :rk])
+                if rk_g < dp.r_pad:
+                    dp.z_k_qblocks[phys_b, :sp, rk_g:].zero_()
+                if rv_g < dp.r_pad:
+                    dp.z_v_qblocks[phys_b, :sp, rv_g:].zero_()
+                i8_dsts.append(dp.z_k_qblocks[phys_b, :sp, :rk_g])
                 i8_srcs.append(dmap["qk"][t0:t1])
-                i8_dsts.append(dp.z_v_qblocks[phys_b, :sp, :rv])
+                i8_dsts.append(dp.z_v_qblocks[phys_b, :sp, :rv_g])
                 i8_srcs.append(dmap["qv"][t0:t1])
                 f16_dsts.append(dp.z_k_scales[phys_b, :sp])
                 f16_srcs.append(dmap["sk"][t0:t1])
@@ -2729,9 +2735,15 @@ def _scatter_slab_into_pools(
     for l_i, lmap in lay_tensors.items():
         wp: MultiSlotLayerWeightDictionaryPool = layers[l_i].self_attn.attn.latent_weight_pool
         ns = min(int(lmap["sk"].shape[1]), wp.max_sink)
-        bf16_dsts.append(wp.w_k_pool[slot_id, :, :, :rk])
+        rk_l = int(lmap["wk"].shape[2])
+        rv_l = int(lmap["wv"].shape[1])
+        if rk_l < wp.w_k_pool.shape[3]:
+            wp.w_k_pool[slot_id, :, :, rk_l:].zero_()
+        if rv_l < wp.w_v_pool.shape[2]:
+            wp.w_v_pool[slot_id, :, rv_l:, :].zero_()
+        bf16_dsts.append(wp.w_k_pool[slot_id, :, :, :rk_l])
         bf16_srcs.append(lmap["wk"])
-        bf16_dsts.append(wp.w_v_pool[slot_id, :, :rv, :])
+        bf16_dsts.append(wp.w_v_pool[slot_id, :, :rv_l, :])
         bf16_srcs.append(lmap["wv"])
         bf16_dsts.append(wp.mu_k_pool[slot_id])
         bf16_srcs.append(lmap["muk"])

@@ -1012,6 +1012,7 @@ class CppFastDecodeEngine:
                 True,
                 archiver.min_archive_tokens,
                 archiver.keep_tail_tokens,
+                getattr(archiver, "min_reuse_hits", 1),
             )
 
         for raw_p, sp in zip(prompts, sp_list):
@@ -1125,6 +1126,7 @@ class CppFastDecodeEngine:
                 True,
                 archiver.min_archive_tokens,
                 archiver.keep_tail_tokens,
+                getattr(archiver, "min_reuse_hits", 1),
             )
         return self._enqueue_single_sp_request(raw_prompt, sp)
 

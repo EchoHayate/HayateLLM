@@ -244,10 +244,16 @@ public:
         rebuild_sorted_rules();
     }
 
-    void set_auto_archive_policy(bool enabled, int32_t min_prefix_tokens, int32_t keep_tail_tokens) {
+    void set_auto_archive_policy(
+        bool enabled,
+        int32_t min_prefix_tokens,
+        int32_t keep_tail_tokens,
+        int32_t min_reuse_hits = 1
+    ) {
         auto_archive_enabled_ = enabled;
         auto_archive_min_tokens_ = std::max(block_size_, min_prefix_tokens);
         auto_archive_keep_tail_ = std::max(1, keep_tail_tokens);
+        auto_archive_min_hits_ = std::max(1, min_reuse_hits);
     }
 
     void set_chunked_prefill_size(int32_t chunk_tokens) {
@@ -1246,6 +1252,8 @@ private:
     bool auto_archive_enabled_ = false;
     int32_t auto_archive_min_tokens_ = 1024;
     int32_t auto_archive_keep_tail_ = 32;
+    int32_t auto_archive_min_hits_ = 1;
+    std::unordered_map<uint64_t, int32_t> ghost_block_hits_;
     std::unordered_map<std::string, ArchivablePrefixEntry> archivable_entries_;
 
     std::vector<FastSeq> seqs_;
@@ -1701,11 +1709,31 @@ private:
     void maybe_register_archivable_prefix(const FastSeq& seq) {
         int32_t usable = seq.num_prompt_tokens - auto_archive_keep_tail_;
         int32_t n_blks = usable / block_size_;
-        if (n_blks <= 0 || static_cast<int32_t>(seq.block_table.size()) < n_blks) {
+        int32_t min_blks = std::max(1, auto_archive_min_tokens_ / block_size_);
+        if (n_blks < min_blks || static_cast<int32_t>(seq.block_table.size()) < n_blks) {
             return;
         }
-        int32_t p_toks = n_blks * block_size_;
-        uint64_t final_h = block_hashes_[seq.block_table[n_blks - 1]];
+        int32_t target_blks = n_blks;
+        if (auto_archive_min_hits_ > 1) {
+            if (ghost_block_hits_.size() > 65536) {
+                ghost_block_hits_.clear();
+            }
+            int32_t best_b = -1;
+            for (int32_t b = min_blks - 1; b < n_blks; ++b) {
+                uint64_t bh = block_hashes_[seq.block_table[b]];
+                if (bh == 0ULL) continue;
+                int32_t cnt = ++ghost_block_hits_[bh];
+                if (cnt >= auto_archive_min_hits_) {
+                    best_b = b;
+                }
+            }
+            if (best_b < min_blks - 1) {
+                return;
+            }
+            target_blks = best_b + 1;
+        }
+        int32_t p_toks = target_blks * block_size_;
+        uint64_t final_h = block_hashes_[seq.block_table[target_blks - 1]];
         if (final_h == 0ULL) return;
         std::string key = "l1_auto_" + std::to_string(final_h) + "_" + std::to_string(p_toks);
         auto it = archivable_entries_.find(key);
@@ -1716,9 +1744,9 @@ private:
         entry.key = key;
         entry.num_tokens = p_toks;
         entry.prefix_tokens.assign(seq.token_ids.begin(), seq.token_ids.begin() + p_toks);
-        entry.block_ids.assign(seq.block_table.begin(), seq.block_table.begin() + n_blks);
-        entry.block_hashes.resize(n_blks);
-        for (int32_t i = 0; i < n_blks; ++i) {
+        entry.block_ids.assign(seq.block_table.begin(), seq.block_table.begin() + target_blks);
+        entry.block_hashes.resize(target_blks);
+        for (int32_t i = 0; i < target_blks; ++i) {
             entry.block_hashes[i] = block_hashes_[entry.block_ids[i]];
         }
         entry.archived = false;
@@ -1905,7 +1933,10 @@ PYBIND11_MODULE(hayate_fast_scheduler_ext, m) {
         .def("register_latent_prefix", &hayate::HayateFastSchedulerCore::register_latent_prefix)
         .def("unregister_latent_slot", &hayate::HayateFastSchedulerCore::unregister_latent_slot)
         .def("set_auto_archive_policy", &hayate::HayateFastSchedulerCore::set_auto_archive_policy,
-             py::arg("enabled"), py::arg("min_prefix_tokens") = 1024, py::arg("keep_tail_tokens") = 32)
+             py::arg("enabled"),
+             py::arg("min_prefix_tokens") = 1024,
+             py::arg("keep_tail_tokens") = 32,
+             py::arg("min_reuse_hits") = 1)
         .def("set_chunked_prefill_size", &hayate::HayateFastSchedulerCore::set_chunked_prefill_size)
         .def("get_chunked_prefill_size", &hayate::HayateFastSchedulerCore::get_chunked_prefill_size)
         .def("get_chunked_prefill_stats", &hayate::HayateFastSchedulerCore::get_chunked_prefill_stats)

@@ -4221,6 +4221,7 @@ class LLMEngine:
         adaptive_svd_gate: bool = False,
         enable_kl_circuit_breaker: bool = False,
         max_probe_attn_kl_nats: float = 0.25,
+        min_reuse_hits: int = 1,
     ):
         from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
 
@@ -4244,6 +4245,7 @@ class LLMEngine:
             adaptive_svd_gate=adaptive_svd_gate,
             enable_kl_circuit_breaker=enable_kl_circuit_breaker,
             max_probe_attn_kl_nats=max_probe_attn_kl_nats,
+            min_reuse_hits=min_reuse_hits,
         )
         self.l1_eviction_archiver = archiver
         self.model_runner._tp_local_archiver = archiver

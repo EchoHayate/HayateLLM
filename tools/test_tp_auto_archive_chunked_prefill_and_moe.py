@@ -527,6 +527,140 @@ class TestProductionGapClosures(unittest.TestCase):
         res = fast_moe.generate_fast([[3, 7, 11, 15, 19] * 10], SamplingParams(temperature=0.0, max_tokens=4, ignore_eos=True), use_tqdm=False)
         self.assertEqual(len(res[0]["token_ids"]), 4)
 
+    def test_scan_resistant_2hit_ghost_filter_skips_oneshots(self):
+        from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
+        from tinyvllm.lora.paged_latent_index_pool import install_paged_latent_index_weight_pools
+
+        hf_cfg = SimpleNamespace(
+            vocab_size=1024,
+            hidden_size=16,
+            num_hidden_layers=2,
+            num_attention_heads=2,
+            num_key_value_heads=2,
+            head_dim=8,
+            intermediate_size=32,
+            rms_norm_eps=1e-6,
+            hidden_act="silu",
+            rope_theta=10000.0,
+            max_position_embeddings=1024,
+            tie_word_embeddings=True,
+        )
+        m = Qwen3ForCausalLM(hf_cfg).float().eval()
+        kv = torch.randn((2, 2, 16, 32, 2, 8), dtype=torch.float32)
+        _bind_kv_caches(m, kv)
+        m._paged_latent_dir_pools = install_paged_latent_index_weight_pools(
+            m, max_slots=2, layer_group_size=1, num_blocks_per_group=16, max_blocks_per_slot=8, block_size=32, max_rank=8, dtype=torch.float32
+        )
+        arch = L1EvictionLatentArchiver(
+            max_l0_slots=2,
+            min_archive_tokens=64,
+            keep_tail_tokens=8,
+            layer_group_size=1,
+            rank_k=8,
+            rank_v=8,
+            segment_tokens=64,
+            pin_memory=False,
+            min_reuse_hits=2,
+        )
+        cfg_w = SimpleNamespace(
+            hf_config=hf_cfg,
+            max_num_seqs=4,
+            max_num_batched_tokens=512,
+            kvcache_block_size=32,
+            num_kvcache_blocks=16,
+            eos=99999,
+            max_model_len=512,
+            enforce_eager=True,
+            prefix_lora_max_slots=0,
+            latent_dir_max_slots=2,
+            chunked_prefill_size=0,
+        )
+        run_w = SimpleNamespace(config=cfg_w, kv_cache=kv, model=m, sampler=Sampler(), world_size=1, enforce_eager=True)
+        eng_w = SimpleNamespace(model_runner=run_w, tokenizer=_FakeTokenizer(), l1_eviction_archiver=arch, latent_dir_registry=None)
+        fast = CppFastDecodeEngine(eng_w)
+        sp1 = SamplingParams(temperature=0.0, max_tokens=1, ignore_eos=True)
+
+        # 1) Cold one-shot (>= 64 tokens, seen ONLY ONCE) -> skipped by 2-hit ghost filter!
+        oneshot = [100 + i for i in range(110)]
+        fast.generate_fast([oneshot], sp1, use_tqdm=False)
+        self.assertEqual(len(fast.core.pop_and_pin_high_watermark_victims(0.0, 4)), 0)
+
+        # 2) Multi-turn session: Turn 1 (ghost=1, skip), Turn 2 (ghost=2, registers exact 96-token shared root!)
+        shared_root = [300 + i for i in range(96)]
+        fast.generate_fast([shared_root + [501 + i for i in range(12)]], sp1, use_tqdm=False)
+        self.assertEqual(len(fast.core.pop_and_pin_high_watermark_victims(0.0, 4)), 0)
+
+        fast.generate_fast([shared_root + [601 + i for i in range(44)]], sp1, use_tqdm=False)
+        vics = fast.core.pop_and_pin_high_watermark_victims(0.0, 4)
+        self.assertEqual(len(vics), 1)
+        self.assertEqual(int(vics[0]["num_tokens"]), 96)
+        self.assertEqual(list(vics[0]["prefix_tokens"]), shared_root)
+        fast.core.unpin_archived_blocks(list(vics[0]["block_ids"]))
+
+    def test_variable_length_short_tail_segment_swap_in_under_max_rank(self):
+        from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
+        from tinyvllm.lora.paged_latent_index_pool import install_paged_latent_index_weight_pools
+
+        torch.manual_seed(77)
+        hf_cfg = SimpleNamespace(
+            vocab_size=256,
+            hidden_size=32,
+            num_hidden_layers=2,
+            num_attention_heads=4,
+            num_key_value_heads=2,
+            head_dim=8,
+            intermediate_size=64,
+            rms_norm_eps=1e-6,
+            hidden_act="silu",
+            rope_theta=10000.0,
+            max_position_embeddings=1024,
+            tie_word_embeddings=True,
+        )
+        m = Qwen3ForCausalLM(hf_cfg).float().eval()
+        kv = torch.randn((2, 2, 8, 32, 2, 8), dtype=torch.float32)
+        _bind_kv_caches(m, kv)
+        m._paged_latent_dir_pools = install_paged_latent_index_weight_pools(
+            m,
+            max_slots=1,
+            layer_group_size=1,
+            num_blocks_per_group=16,
+            max_blocks_per_slot=8,
+            block_size=32,
+            max_rank=16,
+            max_segments_per_slot=2,
+            dtype=torch.float32,
+        )
+        arch = L1EvictionLatentArchiver(
+            max_l0_slots=1,
+            max_l2_entries=4,
+            min_archive_tokens=64,
+            keep_tail_tokens=8,
+            layer_group_size=1,
+            rank_k=16,
+            rank_v=16,
+            sink_tokens=4,
+            segment_tokens=64,
+            pin_memory=False,
+            adaptive_svd_gate=False,
+        )
+        # Doc A: 76 archived tokens -> Seg 0 = 64 toks (ctx=60, rank=16), Seg 1 = 12 toks (ctx=8 < max_rank 16 -> rank=8!)
+        doc_a = [10 + (i % 120) for i in range(88)]
+        doc_b = [90 + (i % 120) for i in range(88)]
+        arch.archive_victim_from_kv_cache(
+            key="doc_a", prefix_tokens=doc_a[:76], block_ids=[0, 1, 2], num_tokens=76, kv_cache=kv, model=m, num_q_heads=4
+        )
+        arch.archive_victim_from_kv_cache(
+            key="doc_b", prefix_tokens=doc_b[:76], block_ids=[3, 4, 5], num_tokens=76, kv_cache=kv, model=m, num_q_heads=4
+        )
+        # Evict Doc A from L0 by promoting Doc B, then wake Doc A back from L2 -> L0 via _swap_in_multi_segment_pinned_l2!
+        rem_b, slot_b = arch.match_and_promote_if_needed(doc_b, model=m)
+        self.assertEqual(slot_b, 1)
+        self.assertEqual(len(rem_b), 12)
+        rem_a, slot_a = arch.match_and_promote_if_needed(doc_a + [204, 205], model=m)
+        self.assertEqual(slot_a, 1)
+        self.assertEqual(len(rem_a), 14)
+        self.assertGreaterEqual(arch.stats["l2_to_l0_wakeups"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

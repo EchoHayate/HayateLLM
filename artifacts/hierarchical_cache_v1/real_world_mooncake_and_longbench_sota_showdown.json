@@ -1,0 +1,680 @@
+{
+  "benchmark": "Real-World Open-Source Variable-Length Trace & Natural-Language Corpus SOTA Showdown (Dec 2026)",
+  "hardware": "NVIDIA A100 80GB PCIe (CUDA 13.0, PyTorch 2.13.0+cu130)",
+  "datasets_used": {
+    "Mooncake_FAST25_Traces": "kvcache-ai/Mooncake FAST 2025 production online traces (toolagent_trace.jsonl & conversation_trace.jsonl, variable input 892..32,128 tokens, output 4..128 tokens)",
+    "THUDM_LongBench": "THUDM/LongBench official natural-language QA & report corpora (multifieldqa_en, qasper, hotpotqa, 2wikimqa, musique, gov_report; variable 7,595..21,897 tokens/doc, natural <eos>, official LongBench QA F1)",
+    "ShareGPT_V3": "ShareGPT_Vicuna_unfiltered short human multi-turn chats (98..2,200 tokens interleaved at 20%-25% ratio)"
+  },
+  "workload_statistics": {
+    "suite1_mooncake_toolagent512": {
+      "num_requests": 512,
+      "min_input_toks": 892,
+      "median_input_toks": 6453,
+      "p90_input_toks": 15418,
+      "max_input_toks": 29265,
+      "short_lt_4k_pct": 30.1,
+      "mean_max_output_toks": 64.9
+    },
+    "suite2_mooncake_multiturn_mixed512": {
+      "num_requests": 512,
+      "min_input_toks": 98,
+      "median_input_toks": 12287,
+      "p90_input_toks": 25130,
+      "max_input_toks": 32128,
+      "short_lt_4k_pct": 25.0,
+      "mean_max_output_toks": 95.7
+    },
+    "suite3_longbench_sharegpt_natural_eos": {
+      "num_longbench_docs": 64,
+      "total_unique_doc_tokens": 657551,
+      "doc_min_toks": 7595,
+      "doc_median_toks": 9399,
+      "doc_max_toks": 17785,
+      "waves": 4,
+      "total_requests": 340
+    },
+    "suite4_longbench_over_cap_128docs_natural_eos": {
+      "num_longbench_docs": 128,
+      "subset_counts": {
+        "hotpotqa": 35,
+        "musique": 34,
+        "2wikimqa": 34,
+        "multifieldqa_en": 20,
+        "qasper": 5
+      },
+      "total_unique_doc_tokens": 1905196,
+      "equivalent_fp8_kv_gib": 130.82,
+      "equivalent_bf16_kv_gib": 261.64,
+      "doc_min_toks": 10561,
+      "doc_median_toks": 15624,
+      "doc_p90_toks": 17062,
+      "doc_max_toks": 21897,
+      "waves": 4,
+      "total_requests": 640
+    },
+    "suite5_coloc3_real_longbench_sharegpt": {
+      "co_located_models": [
+        "Qwen3-8B",
+        "Qwen3-8B",
+        "Meta-Llama-3.1-8B-Instruct"
+      ],
+      "total_longbench_docs": 72,
+      "docs_per_model": 24,
+      "total_unique_doc_tokens": 1021779,
+      "doc_min_toks": 10970,
+      "doc_median_toks": 14150,
+      "doc_max_toks": 21309,
+      "requests_per_model": 56,
+      "total_simultaneous_requests": 168
+    }
+  },
+  "engines": {
+    "hayate_v031_2hit_scan_resistant": {
+      "engine": "HayateLLM v0.3.1 (min_reuse_hits=2, Live SVD + 3-Stage Gate, 0 GB Host Swap)",
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 353.62,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 94.0,
+        "reqs_per_s": 1.45,
+        "p50_wave_s": 21.89,
+        "p90_wave_s": 30.79,
+        "nvidia_smi_used_mib": 63986,
+        "archiver_stats": {
+          "l1_eviction_archives": 11,
+          "l0_direct_hits": 185,
+          "l2_to_l0_wakeups": 1,
+          "l1_hot_bypasses": 0,
+          "total_svd_archive_seconds": 25.76
+        }
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 858.31,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 57.1,
+        "reqs_per_s": 0.6,
+        "p50_wave_s": 51.39,
+        "p90_wave_s": 82.04,
+        "nvidia_smi_used_mib": 73206,
+        "archiver_stats": {
+          "l1_eviction_archives": 141,
+          "l0_direct_hits": 57,
+          "l2_to_l0_wakeups": 34,
+          "l1_hot_bypasses": 46,
+          "total_svd_archive_seconds": 361.4
+        }
+      },
+      "suite5_coloc3_real_longbench_sharegpt": {
+        "simultaneous_wall_seconds": 60.09,
+        "per_instance_seconds": {
+          "Llama-3.1-8B-Instance-C": 39.73,
+          "Qwen3-8B-Instance-A": 59.05,
+          "Qwen3-8B-Instance-B": 59.99
+        },
+        "total_generated_tokens": 21498,
+        "aggregate_card_tok_per_s": 357.8,
+        "nvidia_smi_peak_used_mib": 80038,
+        "real_kv_zero_forward_svd_compile_seconds_all_72docs": 93.64
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_incl_compile_seconds": 318.43,
+        "per_wave_seconds": [
+          73.7,
+          201.75,
+          20.2,
+          22.75
+        ],
+        "per_wave_generated_tokens": [
+          3105,
+          2929,
+          2296,
+          4322
+        ],
+        "warm_waves_2_to_4_seconds": 244.7,
+        "warm_waves_2_to_4_tok_per_s": 39.0,
+        "warm_waves_2_to_4_reqs_per_s": 1.04,
+        "steady_waves_3_to_4_seconds": 42.95,
+        "steady_waves_3_to_4_tok_per_s": 154.1,
+        "wave1_cold_l1_qa_f1": 47.27,
+        "waves2_to_4_compressed_latent_qa_f1": 43.33,
+        "waves3_to_4_compressed_latent_qa_f1": 41.96,
+        "nvidia_smi_used_mib": 68179,
+        "archiver_stats": {
+          "l1_eviction_archives": 62,
+          "l0_direct_hits": 48,
+          "l2_to_l0_wakeups": 45,
+          "l1_hot_bypasses": 38,
+          "total_svd_archive_seconds": 138.71
+        }
+      },
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_incl_compile_seconds": 721.99,
+        "per_wave_seconds": [
+          229.09,
+          425.48,
+          31.11,
+          36.28
+        ],
+        "per_wave_generated_tokens": [
+          3686,
+          4883,
+          3956,
+          8786
+        ],
+        "warm_waves_2_to_4_seconds": 492.87,
+        "warm_waves_2_to_4_tok_per_s": 35.8,
+        "warm_waves_2_to_4_reqs_per_s": 0.97,
+        "steady_waves_3_to_4_seconds": 67.39,
+        "steady_waves_3_to_4_tok_per_s": 189.1,
+        "wave1_cold_l1_qa_f1": 41.47,
+        "waves2_to_4_compressed_latent_qa_f1": 30.38,
+        "waves3_to_4_compressed_latent_qa_f1": 44.78,
+        "nvidia_smi_used_mib": 66732,
+        "archiver_stats": {
+          "l1_eviction_archives": 128,
+          "l0_direct_hits": 120,
+          "l2_to_l0_wakeups": 121,
+          "l1_hot_bypasses": 15,
+          "total_svd_archive_seconds": 209.73
+        }
+      }
+    },
+    "hayate_v031_1hit_eager": {
+      "engine": "HayateLLM v0.3.1 (min_reuse_hits=1, Live SVD + 3-Stage Gate, 0 GB Host Swap)",
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 736.74,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 45.1,
+        "reqs_per_s": 0.69,
+        "p50_wave_s": 48.7,
+        "p90_wave_s": 62.16,
+        "nvidia_smi_used_mib": 69183,
+        "archiver_stats": {
+          "l1_eviction_archives": 159,
+          "l0_direct_hits": 185,
+          "l2_to_l0_wakeups": 5,
+          "l1_hot_bypasses": 0,
+          "total_svd_archive_seconds": 401.74
+        }
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 1105.44,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 44.3,
+        "reqs_per_s": 0.46,
+        "p50_wave_s": 68.1,
+        "p90_wave_s": 84.93,
+        "nvidia_smi_used_mib": 68482,
+        "archiver_stats": {
+          "l1_eviction_archives": 256,
+          "l0_direct_hits": 68,
+          "l2_to_l0_wakeups": 29,
+          "l1_hot_bypasses": 36,
+          "total_svd_archive_seconds": 630.5
+        }
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_incl_compile_seconds": 257.1,
+        "per_wave_seconds": [
+          208.78,
+          21.87,
+          13.66,
+          12.75
+        ],
+        "per_wave_generated_tokens": [
+          3119,
+          3012,
+          2292,
+          4346
+        ],
+        "warm_waves_2_to_4_seconds": 48.28,
+        "warm_waves_2_to_4_tok_per_s": 199.9,
+        "warm_waves_2_to_4_reqs_per_s": 5.28,
+        "steady_waves_3_to_4_seconds": 26.41,
+        "steady_waves_3_to_4_tok_per_s": 251.3,
+        "wave1_cold_l1_qa_f1": 48.52,
+        "waves2_to_4_compressed_latent_qa_f1": 40.52,
+        "waves3_to_4_compressed_latent_qa_f1": 43.04,
+        "nvidia_smi_used_mib": 66402,
+        "archiver_stats": {
+          "l1_eviction_archives": 64,
+          "l0_direct_hits": 91,
+          "l2_to_l0_wakeups": 47,
+          "l1_hot_bypasses": 53,
+          "total_svd_archive_seconds": 143.93
+        }
+      },
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_incl_compile_seconds": 553.89,
+        "per_wave_seconds": [
+          449.37,
+          38.42,
+          29.53,
+          36.54
+        ],
+        "per_wave_generated_tokens": [
+          3669,
+          4749,
+          3926,
+          8778
+        ],
+        "warm_waves_2_to_4_seconds": 104.49,
+        "warm_waves_2_to_4_tok_per_s": 167.0,
+        "warm_waves_2_to_4_reqs_per_s": 4.59,
+        "steady_waves_3_to_4_seconds": 66.07,
+        "steady_waves_3_to_4_tok_per_s": 192.3,
+        "wave1_cold_l1_qa_f1": 41.49,
+        "waves2_to_4_compressed_latent_qa_f1": 26.88,
+        "waves3_to_4_compressed_latent_qa_f1": 44.78,
+        "nvidia_smi_used_mib": 66798,
+        "archiver_stats": {
+          "l1_eviction_archives": 130,
+          "l0_direct_hits": 239,
+          "l2_to_l0_wakeups": 121,
+          "l1_hot_bypasses": 22,
+          "total_svd_archive_seconds": 241.9
+        }
+      }
+    },
+    "vllm_0350_fp8_gpu_only": {
+      "engine": "Official vLLM 0.35.0 FP8 (offload=none)",
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 268.38,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 123.9,
+        "reqs_per_s": 1.91,
+        "p50_wave_s": 15.13,
+        "p90_wave_s": 23.71,
+        "nvidia_smi_used_mib": 73453
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 271.74,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 180.3,
+        "reqs_per_s": 1.88,
+        "p50_wave_s": 17.4,
+        "p90_wave_s": 23.05,
+        "nvidia_smi_used_mib": 73453
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_seconds": 72.12,
+        "per_wave_seconds": [
+          60.43,
+          3.76,
+          3.08,
+          4.82
+        ],
+        "per_wave_generated_tokens": [
+          3061,
+          2948,
+          2286,
+          4251
+        ],
+        "warm_waves_2_to_4_seconds": 11.66,
+        "warm_waves_2_to_4_tok_per_s": 813.5,
+        "warm_waves_2_to_4_reqs_per_s": 21.87,
+        "wave1_qa_f1": 49.17,
+        "waves2_to_4_qa_f1": 44.36
+      },
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_seconds": 793.18,
+        "per_wave_seconds": [
+          189.95,
+          213.1,
+          191.31,
+          198.78
+        ],
+        "per_wave_generated_tokens": [
+          3595,
+          4836,
+          3802,
+          8604
+        ],
+        "warm_waves_2_to_4_seconds": 603.19,
+        "warm_waves_2_to_4_tok_per_s": 28.6,
+        "warm_waves_2_to_4_reqs_per_s": 0.8,
+        "steady_waves_3_to_4_seconds": 390.09,
+        "steady_waves_3_to_4_tok_per_s": 31.8,
+        "wave1_qa_f1": 39.96,
+        "waves2_to_4_qa_f1": 29.62,
+        "waves3_to_4_qa_f1": 49.23,
+        "nvidia_smi_used_mib": 73588
+      },
+      "suite5_coloc3_real_longbench_sharegpt": {
+        "simultaneous_wall_seconds": 266.76,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-B": 260.14,
+          "Llama-3.1-8B-Instance-C": 266.02,
+          "Qwen3-8B-Instance-A": 266.66
+        },
+        "total_generated_tokens": 21504,
+        "aggregate_card_tok_per_s": 80.6,
+        "nvidia_smi_peak_used_mib": 71106
+      }
+    },
+    "vllm_0350_fp8_native_offload_240gib": {
+      "engine": "Official vLLM 0.35.0 FP8 (offload=native)",
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 254.41,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 130.7,
+        "reqs_per_s": 2.01,
+        "p50_wave_s": 14.36,
+        "p90_wave_s": 23.42,
+        "nvidia_smi_used_mib": 74095
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 265.12,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 184.8,
+        "reqs_per_s": 1.93,
+        "p50_wave_s": 17.11,
+        "p90_wave_s": 21.84,
+        "nvidia_smi_used_mib": 74095
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_seconds": 71.36,
+        "per_wave_seconds": [
+          59.62,
+          3.82,
+          3.09,
+          4.78
+        ],
+        "per_wave_generated_tokens": [
+          3039,
+          2948,
+          2286,
+          4251
+        ],
+        "warm_waves_2_to_4_seconds": 11.69,
+        "warm_waves_2_to_4_tok_per_s": 811.4,
+        "warm_waves_2_to_4_reqs_per_s": 21.81,
+        "wave1_qa_f1": 49.0,
+        "waves2_to_4_qa_f1": 44.36
+      },
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_seconds": 224.84,
+        "per_wave_seconds": [
+          186.21,
+          12.2,
+          11.04,
+          15.34
+        ],
+        "per_wave_generated_tokens": [
+          3595,
+          4812,
+          3783,
+          8597
+        ],
+        "warm_waves_2_to_4_seconds": 38.58,
+        "warm_waves_2_to_4_tok_per_s": 445.6,
+        "warm_waves_2_to_4_reqs_per_s": 12.44,
+        "steady_waves_3_to_4_seconds": 26.38,
+        "steady_waves_3_to_4_tok_per_s": 469.3,
+        "wave1_qa_f1": 39.96,
+        "waves2_to_4_qa_f1": 29.94,
+        "waves3_to_4_qa_f1": 49.23,
+        "nvidia_smi_used_mib": 74070
+      },
+      "suite5_coloc3_real_longbench_sharegpt": {
+        "simultaneous_wall_seconds": 72.52,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-B": 66.25,
+          "Llama-3.1-8B-Instance-C": 66.79,
+          "Qwen3-8B-Instance-A": 72.43
+        },
+        "total_generated_tokens": 21504,
+        "aggregate_card_tok_per_s": 296.5,
+        "nvidia_smi_peak_used_mib": 71498
+      }
+    },
+    "vllm_0350_fp8_lmcache_059_240gib": {
+      "engine": "Official vLLM 0.35.0 FP8 (offload=lmcache)",
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_seconds": 218.66,
+        "per_wave_seconds": [
+          187.22,
+          9.68,
+          8.18,
+          13.53
+        ],
+        "per_wave_generated_tokens": [
+          3595,
+          4843,
+          3793,
+          8734
+        ],
+        "warm_waves_2_to_4_seconds": 31.39,
+        "warm_waves_2_to_4_tok_per_s": 553.4,
+        "warm_waves_2_to_4_reqs_per_s": 15.29,
+        "steady_waves_3_to_4_seconds": 21.71,
+        "steady_waves_3_to_4_tok_per_s": 577.0,
+        "wave1_qa_f1": 39.96,
+        "waves2_to_4_qa_f1": 29.8,
+        "waves3_to_4_qa_f1": 49.23,
+        "nvidia_smi_used_mib": 74368
+      },
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 256.94,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 129.4,
+        "reqs_per_s": 1.99,
+        "p50_wave_s": 14.46,
+        "p90_wave_s": 23.64,
+        "nvidia_smi_used_mib": 74698
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 267.74,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 183.0,
+        "reqs_per_s": 1.91,
+        "p50_wave_s": 17.27,
+        "p90_wave_s": 21.97,
+        "nvidia_smi_used_mib": 74698
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_seconds": 71.81,
+        "per_wave_seconds": [
+          59.89,
+          3.86,
+          3.19,
+          4.83
+        ],
+        "per_wave_generated_tokens": [
+          3055,
+          2962,
+          2278,
+          4185
+        ],
+        "warm_waves_2_to_4_seconds": 11.88,
+        "warm_waves_2_to_4_tok_per_s": 793.4,
+        "warm_waves_2_to_4_reqs_per_s": 21.46,
+        "steady_waves_3_to_4_seconds": 8.02,
+        "steady_waves_3_to_4_tok_per_s": 805.9,
+        "wave1_qa_f1": 49.21,
+        "waves2_to_4_qa_f1": 44.05,
+        "waves3_to_4_qa_f1": 46.97,
+        "nvidia_smi_used_mib": 74698
+      },
+      "suite5_coloc3_real_longbench_sharegpt": {
+        "simultaneous_wall_seconds": 68.32,
+        "per_instance_seconds": {
+          "Llama-3.1-8B-Instance-C": 62.06,
+          "Qwen3-8B-Instance-B": 65.83,
+          "Qwen3-8B-Instance-A": 68.22
+        },
+        "total_generated_tokens": 21504,
+        "aggregate_card_tok_per_s": 314.8,
+        "nvidia_smi_peak_used_mib": 73181
+      }
+    },
+    "sglang_101_fp8_gpu_only": {
+      "engine": "Official SGLang 1.0.1 FP8 (kernel_hicache=False)",
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 278.99,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 119.2,
+        "reqs_per_s": 1.84,
+        "p50_wave_s": 15.41,
+        "p90_wave_s": 24.31,
+        "nvidia_smi_used_mib": 73917
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 281.24,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 174.2,
+        "reqs_per_s": 1.82,
+        "p50_wave_s": 17.9,
+        "p90_wave_s": 23.75,
+        "nvidia_smi_used_mib": 73921
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_seconds": 72.54,
+        "per_wave_seconds": [
+          60.65,
+          3.79,
+          2.98,
+          5.09
+        ],
+        "per_wave_generated_tokens": [
+          3090,
+          2945,
+          2305,
+          4362
+        ],
+        "warm_waves_2_to_4_seconds": 11.86,
+        "warm_waves_2_to_4_tok_per_s": 810.5,
+        "warm_waves_2_to_4_reqs_per_s": 21.5,
+        "wave1_qa_f1": 48.72,
+        "waves2_to_4_qa_f1": 43.79
+      },
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_seconds": 741.94,
+        "per_wave_seconds": [
+          194.64,
+          177.19,
+          177.87,
+          192.17
+        ],
+        "per_wave_generated_tokens": [
+          3679,
+          4922,
+          3805,
+          8599
+        ],
+        "warm_waves_2_to_4_seconds": 547.23,
+        "warm_waves_2_to_4_tok_per_s": 31.7,
+        "warm_waves_2_to_4_reqs_per_s": 0.88,
+        "steady_waves_3_to_4_seconds": 370.04,
+        "steady_waves_3_to_4_tok_per_s": 33.5,
+        "wave1_qa_f1": 39.68,
+        "waves2_to_4_qa_f1": 29.02,
+        "waves3_to_4_qa_f1": 47.35,
+        "nvidia_smi_used_mib": 73919
+      },
+      "suite5_coloc3_real_longbench_sharegpt": {
+        "simultaneous_wall_seconds": 292.21,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-B": 282.19,
+          "Qwen3-8B-Instance-A": 290.95,
+          "Llama-3.1-8B-Instance-C": 292.12
+        },
+        "total_generated_tokens": 21504,
+        "aggregate_card_tok_per_s": 73.6,
+        "nvidia_smi_peak_used_mib": 71012
+      }
+    },
+    "sglang_101_fp8_kernel_hicache_240gb": {
+      "engine": "Official SGLang 1.0.1 FP8 (kernel_hicache=True)",
+      "suite1_mooncake_untouched_toolagent512": {
+        "wall_seconds": 272.47,
+        "total_generated_tokens": 33246,
+        "output_tok_per_s": 122.0,
+        "reqs_per_s": 1.88,
+        "p50_wave_s": 14.95,
+        "p90_wave_s": 24.45,
+        "nvidia_smi_used_mib": 74515
+      },
+      "suite2_mooncake_multiturn_mixed512": {
+        "wall_seconds": 282.32,
+        "total_generated_tokens": 48984,
+        "output_tok_per_s": 173.5,
+        "reqs_per_s": 1.81,
+        "p50_wave_s": 18.17,
+        "p90_wave_s": 23.89,
+        "nvidia_smi_used_mib": 74519
+      },
+      "suite3_longbench_sharegpt_natural_eos": {
+        "end_to_end_seconds": 74.69,
+        "per_wave_seconds": [
+          61.68,
+          4.25,
+          3.19,
+          5.54
+        ],
+        "per_wave_generated_tokens": [
+          3090,
+          2945,
+          2305,
+          4362
+        ],
+        "warm_waves_2_to_4_seconds": 12.98,
+        "warm_waves_2_to_4_tok_per_s": 740.5,
+        "warm_waves_2_to_4_reqs_per_s": 19.65,
+        "wave1_qa_f1": 48.72,
+        "waves2_to_4_qa_f1": 43.79
+      },
+      "suite4_longbench_over_cap_128docs_natural_eos": {
+        "end_to_end_seconds": 234.1,
+        "per_wave_seconds": [
+          196.68,
+          10.98,
+          9.45,
+          16.96
+        ],
+        "per_wave_generated_tokens": [
+          3682,
+          4915,
+          3780,
+          8679
+        ],
+        "warm_waves_2_to_4_seconds": 37.39,
+        "warm_waves_2_to_4_tok_per_s": 464.7,
+        "warm_waves_2_to_4_reqs_per_s": 12.84,
+        "steady_waves_3_to_4_seconds": 26.41,
+        "steady_waves_3_to_4_tok_per_s": 471.8,
+        "wave1_qa_f1": 39.67,
+        "waves2_to_4_qa_f1": 28.98,
+        "waves3_to_4_qa_f1": 45.96,
+        "nvidia_smi_used_mib": 74377
+      },
+      "suite5_coloc3_real_longbench_sharegpt": {
+        "simultaneous_wall_seconds": 79.97,
+        "per_instance_seconds": {
+          "Qwen3-8B-Instance-A": 77.4,
+          "Qwen3-8B-Instance-B": 78.47,
+          "Llama-3.1-8B-Instance-C": 79.87
+        },
+        "total_generated_tokens": 21504,
+        "aggregate_card_tok_per_s": 268.9,
+        "nvidia_smi_peak_used_mib": 71572
+      }
+    }
+  },
+  "key_regime_takeaways": {
+    "1_mooncake_short_temporal_reuse_within_58gib_fp8_hbm": {
+      "finding": "On untouched Mooncake toolagent_trace (Suite 1) and timestamp-clustered conversation_trace + ShareGPT (Suite 2), active working sets stay inside 58 GiB FP8 GPU HBM, so native FP8 prefix caching in vLLM 0.35.0 (254.4s-271.7s) and SGLang 1.0.1 (272.5s-282.3s) wins by 1.28x-1.39x on Suite 1 and 3.05x-3.24x on Suite 2.",
+      "scan_resistant_2hit_gain": "Our C++17 2-Hit Scan-Resistant Ghost Filter slashes wasted K=1 SVD compilation on Mooncake toolagent_trace by 15.6x (401.74s -> 25.76s), accelerating HayateLLM by 2.08x (736.74s -> 353.62s)."
+    },
+    "2_longbench_64docs_under_fp8_hbm_capacity_suite3": {
+      "finding": "64 real LongBench docs (657.6K tokens = ~44 GiB FP8 KV < 58 GiB HBM) fit 100% in FP8 HBM without eviction on vLLM/SGLang (71.4s-74.7s total, 11.7s-13.0s warm), while HayateLLM (BF16 L1 + INT8 L0) preserves official LongBench QA F1 (48.52 cold / 43.33 compressed vs 48.72-49.21 / 43.79-44.36)."
+    },
+    "3_longbench_128docs_over_80gb_hbm_capacity_suite4": {
+      "finding_zero_host_ram": "Across 128 real variable-length LongBench QA docs (1.91M tokens = 130.82 GiB FP8 KV > 2.25x 80GB HBM) + ShareGPT with natural <eos>, HayateLLM (0 GB Host Swap) finishes in 553.89s INCLUDING 100% of 241.9s live online SVD compilation (1.34x-1.43x faster than pure-GPU SGLang 1.0.1 741.94s and vLLM 0.35.0 793.18s), and serves warm Waves 2-4 in 104.49s / steady Waves 3-4 in 66.07s (5.24x-5.90x faster than pure-GPU vLLM 603.19s / SGLang 547.23s) while maintaining official QA F1 (41.49 Wave 1, 44.78 Waves 3-4).",
+      "finding_240gb_single_model_offload": "When a single model monopolizes PCIe 4.0 x16 and 240 GiB Host DRAM for short 3-wave (~24-token answer) QA, LMCache 0.5.9 (218.66s total, 31.39s warm), vLLM Native Offload (224.84s, 38.58s warm), and SGLang Kernel HiCache (234.10s, 37.39s warm) lead because short 24-token answers are dominated by prefill/DMA rather than decode."
+    },
+    "4_longbench_sharegpt_3x8b_same_card_colocation_suite5": {
+      "finding": "Co-locating 3 heterogeneous 8B models (2x Qwen3-8B + 1x Meta-Llama-3.1-8B-Instruct) on 1x 80GB A100 serving 72 real variable-length LongBench docs (1.02M tokens, 10,970-21,309 toks/doc) + ShareGPT short chats with natural <eos> (21,498 generated tokens), HayateLLM v0.3.1 (0 GB Host RAM, real-KV SVD) finishes in 60.09s (357.8 tok/s), beating LMCache 0.5.9 +240GiB (68.32s, 314.8 tok/s, 1.14x), vLLM Native Offload +192GiB (72.52s, 296.5 tok/s, 1.21x), SGLang Kernel HiCache +192GB (79.97s, 268.9 tok/s, 1.33x), vLLM 0.35.0 GPU (266.76s, 80.6 tok/s, 4.44x), and SGLang 1.0.1 GPU (292.21s, 73.6 tok/s, 4.86x)."
+    }
+  }
+}
