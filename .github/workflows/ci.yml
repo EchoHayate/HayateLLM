@@ -49,9 +49,15 @@ jobs:
           print("All documentation links verified OK!")
           PY
 
-      - name: Run full 78-test CPU, MoE, Chunked-Prefill, & C++17 scheduler unit test suite
+      - name: Run full CPU, Windowed Pure-Weight, MoE, Chunked-Prefill, & C++17 scheduler unit test suite
         run: |
           python -B -m unittest \
+            tools/test_triton_windowed_exp_field.py \
+            tools/test_streaming_lsm_kv_field.py \
+            tools/test_neural_kv_field.py \
+            tools/test_whitened_orthogonal_memory.py \
+            tools/test_elastic_memory_and_tenant_codebook.py \
+            tools/test_minimal_falsification_primitives.py \
             tools/test_tp_auto_archive_chunked_prefill_and_moe.py \
             tools/test_outlier_svd_latent_cache.py \
             tools/test_compressibility_gatekeeper.py \

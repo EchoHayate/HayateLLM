@@ -211,6 +211,9 @@ class Config:
     latent_dir_max_blocks_per_slot: int = 32            # 单槽位最大分页块数 (32*256 = 8192 词)
     latent_dir_max_rank: int = 640                      # 权重字典最大低秩维度（兼容更小 rank 自动零填充）
     latent_dir_max_segments_per_slot: int = 12          # 单槽位最大分段字典数（单字典场景传 1 可省去全部辅助段预留显存）
+    windowed_exp_field_mode: bool = False               # True 时使用零 SVD、零逐词表的按窗口双层指数激活纯权重池
+    windowed_exp_field_max_windows: int = 8             # 单槽位最大封存窗口数
+    windowed_exp_field_neurons_per_slot_head: int = 4096 # 单槽位每 KV 头最大纯权重神经元数
     max_kvcache_blocks: int = 0                         # >0 时显式限制单实例最大 L1 KV 块数（用于单卡多模型实例精确混部配额）
     cpp_fast_scheduler: bool = True                     # 启用 C++17 原生分页调度器 + 锁页 Arena + 多序列 CUDA Graph 重叠步进
     chunked_prefill_size: int = 0                       # >0 时启用在线分块预填充（如 2048），长 Prefill 自动切块并与活跃 Decode 交替步进消除 ITL 卡顿
@@ -1176,6 +1179,12 @@ class Config:
             lat_val = getattr(self, lat_name)
             if isinstance(lat_val, bool) or not isinstance(lat_val, int) or lat_val <= 0:
                 raise ValueError(f"{lat_name} must be a positive integer")
+        if not isinstance(self.windowed_exp_field_mode, bool):
+            raise ValueError("windowed_exp_field_mode must be a boolean")
+        for w_name in ("windowed_exp_field_max_windows", "windowed_exp_field_neurons_per_slot_head"):
+            wv = getattr(self, w_name)
+            if isinstance(wv, bool) or not isinstance(wv, int) or wv <= 0:
+                raise ValueError(f"{w_name} must be a positive integer")
         if not isinstance(self.cpp_fast_scheduler, bool):
             raise ValueError("cpp_fast_scheduler must be a boolean")
         if isinstance(self.chunked_prefill_size, bool) or not isinstance(self.chunked_prefill_size, int) or self.chunked_prefill_size < 0:

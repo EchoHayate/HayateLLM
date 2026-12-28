@@ -453,8 +453,15 @@ def _eval_snapkv_generic(
             out_m = model.model(input_ids=ct, attention_mask=cm, position_ids=cp, past_key_values=pkv, use_cache=True)
             pkv = out_m.past_key_values
 
-        k_list = [pkv.key_cache[i] if hasattr(pkv, "key_cache") else pkv[i][0] for i in range(len(model.model.layers))]
-        v_list = [pkv.value_cache[i] if hasattr(pkv, "value_cache") else pkv[i][1] for i in range(len(model.model.layers))]
+        if hasattr(pkv, "layers") and len(pkv.layers) >= len(model.model.layers):
+            k_list = [pkv.layers[i].keys for i in range(len(model.model.layers))]
+            v_list = [pkv.layers[i].values for i in range(len(model.model.layers))]
+        elif hasattr(pkv, "key_cache"):
+            k_list = [pkv.key_cache[i] for i in range(len(model.model.layers))]
+            v_list = [pkv.value_cache[i] for i in range(len(model.model.layers))]
+        else:
+            k_list = [pkv[i][0] for i in range(len(model.model.layers))]
+            v_list = [pkv[i][1] for i in range(len(model.model.layers))]
 
         if pref_len <= keep_k:
             comp_k_layers = [kl.contiguous() for kl in k_list]

@@ -2552,18 +2552,29 @@ class ModelRunner:
                     max_rank_cfg,
                 )
         if getattr(config, "latent_dir_max_slots", 0) > 0:
-            from tinyvllm.lora import install_paged_latent_index_weight_pools
+            if getattr(config, "windowed_exp_field_mode", False):
+                from tinyvllm.lora.triton_windowed_exp_field import install_windowed_exp_field_pools
 
-            install_paged_latent_index_weight_pools(
-                self.model,
-                max_slots=int(config.latent_dir_max_slots),
-                layer_group_size=int(getattr(config, "latent_dir_layer_group_size", 3)),
-                num_blocks_per_group=int(getattr(config, "latent_dir_num_blocks_per_group", 128)),
-                block_size=self.block_size,
-                max_blocks_per_slot=int(getattr(config, "latent_dir_max_blocks_per_slot", 32)),
-                max_rank=int(getattr(config, "latent_dir_max_rank", 640)),
-                max_segments_per_slot=int(getattr(config, "latent_dir_max_segments_per_slot", 12)),
-            )
+                install_windowed_exp_field_pools(
+                    self.model,
+                    max_slots=int(config.latent_dir_max_slots),
+                    max_windows_per_slot=int(getattr(config, "windowed_exp_field_max_windows", 8)),
+                    max_neurons_per_slot_head=int(getattr(config, "windowed_exp_field_neurons_per_slot_head", 4096)),
+                    hf_config=config.hf_config,
+                )
+            else:
+                from tinyvllm.lora import install_paged_latent_index_weight_pools
+
+                install_paged_latent_index_weight_pools(
+                    self.model,
+                    max_slots=int(config.latent_dir_max_slots),
+                    layer_group_size=int(getattr(config, "latent_dir_layer_group_size", 3)),
+                    num_blocks_per_group=int(getattr(config, "latent_dir_num_blocks_per_group", 128)),
+                    block_size=self.block_size,
+                    max_blocks_per_slot=int(getattr(config, "latent_dir_max_blocks_per_slot", 32)),
+                    max_rank=int(getattr(config, "latent_dir_max_rank", 640)),
+                    max_segments_per_slot=int(getattr(config, "latent_dir_max_segments_per_slot", 12)),
+                )
         self.sampler =  Sampler()
         self.greedy_sampling_fast_path_stats = (
             GreedySamplingFastPathStats()
@@ -4410,6 +4421,17 @@ class ModelRunner:
 
         receipt = torch.load(pt_path, map_location="cpu", weights_only=False)
         res = load_receipt_into_paged_latent_slot(self.model, int(slot_id), receipt)
+        if self.world_size > 1:
+            dist.barrier()
+        return res
+
+    def load_windowed_slot_from_file(self, slot_id, pt_path):
+        from tinyvllm.lora.triton_windowed_exp_field import load_windowed_receipt_into_slot
+
+        receipt = torch.load(pt_path, map_location="cpu", weights_only=False)
+        res = load_windowed_receipt_into_slot(
+            self.model, int(slot_id), receipt, tp_rank=int(self.rank), tp_size=int(self.world_size)
+        )
         if self.world_size > 1:
             dist.barrier()
         return res

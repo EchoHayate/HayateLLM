@@ -1,0 +1,801 @@
+{
+  "artifact": "elastic_weight_and_tenant_codebook_study_v1",
+  "date": "2026-12-22",
+  "experiment_1_variable_size_weights_and_2hop": {
+    "standard_6mod_48facts": {
+      "experiment": "Experiment 1 (standard_6mod_48facts): Joint Variable-Size Linear LoRA vs Top-K Gated Sparse Memory Shelf on Unseen 2-Hop & Capacity Scaling",
+      "scale_kind": "standard_6mod_48facts",
+      "num_modules": 6,
+      "num_single_hop_eval": 48,
+      "num_unseen_two_hop_eval": 24,
+      "zero_two_hop_training_leakage": true,
+      "arms": {
+        "0_bare_base": {
+          "single_hop_hits": "0/48",
+          "single_hop_acc_pct": 0.0,
+          "two_hop_step1_mid_hits": "0/24",
+          "two_hop_single_prompt_final_hits": "0/24",
+          "two_hop_single_prompt_acc_pct": 0.0,
+          "eval_wall_seconds": 13.93,
+          "b1_decode_ms_per_token": 36.594,
+          "two_hop_dynamic_relay_hits": "0/24",
+          "two_hop_dynamic_relay_acc_pct": 0.0
+        },
+        "1_full_kv_all_modules": {
+          "single_hop_hits": "38/48",
+          "single_hop_acc_pct": 79.17,
+          "two_hop_step1_mid_hits": "24/24",
+          "two_hop_single_prompt_final_hits": "24/24",
+          "two_hop_single_prompt_acc_pct": 100.0,
+          "eval_wall_seconds": 25.15,
+          "b1_decode_ms_per_token": null,
+          "two_hop_dynamic_relay_hits": "14/24",
+          "two_hop_dynamic_relay_acc_pct": 58.33
+        },
+        "2_separate_6blocks_posthoc_sum": {
+          "single_hop_hits": "7/48",
+          "single_hop_acc_pct": 14.58,
+          "two_hop_step1_mid_hits": "6/24",
+          "two_hop_single_prompt_final_hits": "3/24",
+          "two_hop_single_prompt_acc_pct": 12.5,
+          "eval_wall_seconds": 18.7,
+          "b1_decode_ms_per_token": 45.757,
+          "two_hop_dynamic_relay_hits": "2/24",
+          "two_hop_dynamic_relay_acc_pct": 8.33,
+          "total_weight_mib": 121.5,
+          "active_hbm_mib_per_token": 121.5,
+          "train_seconds": 50.9
+        },
+        "3_joint_linear_lora_S_small": {
+          "single_hop_hits": "29/48",
+          "single_hop_acc_pct": 60.42,
+          "two_hop_step1_mid_hits": "17/24",
+          "two_hop_single_prompt_final_hits": "6/24",
+          "two_hop_single_prompt_acc_pct": 25.0,
+          "eval_wall_seconds": 14.04,
+          "b1_decode_ms_per_token": 45.321,
+          "two_hop_dynamic_relay_hits": "10/24",
+          "two_hop_dynamic_relay_acc_pct": 41.67,
+          "rank": 22,
+          "total_weight_mib": 37.12,
+          "active_hbm_mib_per_token": 37.12,
+          "train_seconds": 24.51
+        },
+        "4_elastic_topk_sparse_memory_S_small": {
+          "single_hop_hits": "24/48",
+          "single_hop_acc_pct": 50.0,
+          "two_hop_step1_mid_hits": "10/24",
+          "two_hop_single_prompt_final_hits": "1/24",
+          "two_hop_single_prompt_acc_pct": 4.17,
+          "eval_wall_seconds": 18.47,
+          "b1_decode_ms_per_token": 60.365,
+          "two_hop_dynamic_relay_hits": "7/24",
+          "two_hop_dynamic_relay_acc_pct": 29.17,
+          "num_slots_per_layer": 32,
+          "top_k_active_slots": 8,
+          "total_weight_mib": 86.06,
+          "active_hbm_mib_per_token": 79.31,
+          "train_seconds": 34.19
+        },
+        "3_joint_linear_lora_M_medium": {
+          "single_hop_hits": "40/48",
+          "single_hop_acc_pct": 83.33,
+          "two_hop_step1_mid_hits": "20/24",
+          "two_hop_single_prompt_final_hits": "11/24",
+          "two_hop_single_prompt_acc_pct": 45.83,
+          "eval_wall_seconds": 14.99,
+          "b1_decode_ms_per_token": 45.313,
+          "two_hop_dynamic_relay_hits": "17/24",
+          "two_hop_dynamic_relay_acc_pct": 70.83,
+          "rank": 64,
+          "total_weight_mib": 108.0,
+          "active_hbm_mib_per_token": 108.0,
+          "train_seconds": 24.41
+        },
+        "4_elastic_topk_sparse_memory_M_medium": {
+          "single_hop_hits": "20/48",
+          "single_hop_acc_pct": 41.67,
+          "two_hop_step1_mid_hits": "10/24",
+          "two_hop_single_prompt_final_hits": "2/24",
+          "two_hop_single_prompt_acc_pct": 8.33,
+          "eval_wall_seconds": 19.11,
+          "b1_decode_ms_per_token": 60.266,
+          "two_hop_dynamic_relay_hits": "8/24",
+          "two_hop_dynamic_relay_acc_pct": 33.33,
+          "num_slots_per_layer": 160,
+          "top_k_active_slots": 12,
+          "total_weight_mib": 124.31,
+          "active_hbm_mib_per_token": 82.69,
+          "train_seconds": 34.68
+        },
+        "3_joint_linear_lora_L_large": {
+          "single_hop_hits": "29/48",
+          "single_hop_acc_pct": 60.42,
+          "two_hop_step1_mid_hits": "7/24",
+          "two_hop_single_prompt_final_hits": "3/24",
+          "two_hop_single_prompt_acc_pct": 12.5,
+          "eval_wall_seconds": 13.46,
+          "b1_decode_ms_per_token": 46.514,
+          "two_hop_dynamic_relay_hits": "10/24",
+          "two_hop_dynamic_relay_acc_pct": 41.67,
+          "rank": 168,
+          "total_weight_mib": 283.5,
+          "active_hbm_mib_per_token": 283.5,
+          "train_seconds": 25.21
+        },
+        "4_elastic_topk_sparse_memory_L_large": {
+          "single_hop_hits": "32/48",
+          "single_hop_acc_pct": 66.67,
+          "two_hop_step1_mid_hits": "13/24",
+          "two_hop_single_prompt_final_hits": "2/24",
+          "two_hop_single_prompt_acc_pct": 8.33,
+          "eval_wall_seconds": 19.22,
+          "b1_decode_ms_per_token": 60.59,
+          "two_hop_dynamic_relay_hits": "11/24",
+          "two_hop_dynamic_relay_acc_pct": 45.83,
+          "num_slots_per_layer": 480,
+          "top_k_active_slots": 16,
+          "total_weight_mib": 219.94,
+          "active_hbm_mib_per_token": 89.44,
+          "train_seconds": 35.55
+        },
+        "3_joint_linear_lora_XL_xlarge": {
+          "single_hop_hits": "0/48",
+          "single_hop_acc_pct": 0.0,
+          "two_hop_step1_mid_hits": "0/24",
+          "two_hop_single_prompt_final_hits": "0/24",
+          "two_hop_single_prompt_acc_pct": 0.0,
+          "eval_wall_seconds": 19.36,
+          "b1_decode_ms_per_token": 47.795,
+          "two_hop_dynamic_relay_hits": "0/24",
+          "two_hop_dynamic_relay_acc_pct": 0.0,
+          "rank": 320,
+          "total_weight_mib": 540.0,
+          "active_hbm_mib_per_token": 540.0,
+          "train_seconds": 27.06
+        },
+        "4_elastic_topk_sparse_memory_XL_xlarge": {
+          "single_hop_hits": "36/48",
+          "single_hop_acc_pct": 75.0,
+          "two_hop_step1_mid_hits": "15/24",
+          "two_hop_single_prompt_final_hits": "6/24",
+          "two_hop_single_prompt_acc_pct": 25.0,
+          "eval_wall_seconds": 18.83,
+          "b1_decode_ms_per_token": 60.896,
+          "two_hop_dynamic_relay_hits": "16/24",
+          "two_hop_dynamic_relay_acc_pct": 66.67,
+          "num_slots_per_layer": 960,
+          "top_k_active_slots": 16,
+          "total_weight_mib": 363.38,
+          "active_hbm_mib_per_token": 97.88,
+          "train_seconds": 36.44
+        }
+      }
+    },
+    "highload_18mod_180facts": {
+      "experiment": "Experiment 1 (highload_18mod_180facts): Joint Variable-Size Linear LoRA vs Top-K Gated Sparse Memory Shelf on Unseen 2-Hop & Capacity Scaling",
+      "scale_kind": "highload_18mod_180facts",
+      "num_modules": 18,
+      "num_single_hop_eval": 54,
+      "num_unseen_two_hop_eval": 30,
+      "zero_two_hop_training_leakage": true,
+      "arms": {
+        "0_bare_base": {
+          "single_hop_hits": "0/54",
+          "single_hop_acc_pct": 0.0,
+          "two_hop_step1_mid_hits": "0/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 10.84,
+          "b1_decode_ms_per_token": 34.822
+        },
+        "1_full_kv_all_modules": {
+          "single_hop_hits": "29/54",
+          "single_hop_acc_pct": 53.7,
+          "two_hop_step1_mid_hits": "30/30",
+          "two_hop_final_hits": "30/30",
+          "two_hop_acc_pct": 100.0,
+          "eval_wall_seconds": 59.59,
+          "b1_decode_ms_per_token": null
+        },
+        "3_joint_linear_lora_S_small": {
+          "single_hop_hits": "4/54",
+          "single_hop_acc_pct": 7.41,
+          "two_hop_step1_mid_hits": "2/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 11.23,
+          "b1_decode_ms_per_token": 42.036,
+          "rank": 22,
+          "total_weight_mib": 37.12,
+          "active_hbm_mib_per_token": 37.12,
+          "train_seconds": 41.19
+        },
+        "4_elastic_topk_sparse_memory_S_small": {
+          "single_hop_hits": "5/54",
+          "single_hop_acc_pct": 9.26,
+          "two_hop_step1_mid_hits": "2/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 14.97,
+          "b1_decode_ms_per_token": 56.019,
+          "num_slots_per_layer": 32,
+          "top_k_active_slots": 8,
+          "total_weight_mib": 86.06,
+          "active_hbm_mib_per_token": 79.31,
+          "train_seconds": 60.17
+        },
+        "3_joint_linear_lora_M_medium": {
+          "single_hop_hits": "8/54",
+          "single_hop_acc_pct": 14.81,
+          "two_hop_step1_mid_hits": "2/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 12.51,
+          "b1_decode_ms_per_token": 42.778,
+          "rank": 64,
+          "total_weight_mib": 108.0,
+          "active_hbm_mib_per_token": 108.0,
+          "train_seconds": 42.06
+        },
+        "4_elastic_topk_sparse_memory_M_medium": {
+          "single_hop_hits": "13/54",
+          "single_hop_acc_pct": 24.07,
+          "two_hop_step1_mid_hits": "0/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 15.47,
+          "b1_decode_ms_per_token": 58.04,
+          "num_slots_per_layer": 160,
+          "top_k_active_slots": 12,
+          "total_weight_mib": 124.31,
+          "active_hbm_mib_per_token": 82.69,
+          "train_seconds": 60.01
+        },
+        "3_joint_linear_lora_L_large": {
+          "single_hop_hits": "7/54",
+          "single_hop_acc_pct": 12.96,
+          "two_hop_step1_mid_hits": "4/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 9.81,
+          "b1_decode_ms_per_token": 42.601,
+          "rank": 168,
+          "total_weight_mib": 283.5,
+          "active_hbm_mib_per_token": 283.5,
+          "train_seconds": 43.07
+        },
+        "4_elastic_topk_sparse_memory_L_large": {
+          "single_hop_hits": "11/54",
+          "single_hop_acc_pct": 20.37,
+          "two_hop_step1_mid_hits": "3/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 14.71,
+          "b1_decode_ms_per_token": 56.151,
+          "num_slots_per_layer": 480,
+          "top_k_active_slots": 16,
+          "total_weight_mib": 219.94,
+          "active_hbm_mib_per_token": 89.44,
+          "train_seconds": 61.4
+        },
+        "3_joint_linear_lora_XL_xlarge": {
+          "single_hop_hits": "0/54",
+          "single_hop_acc_pct": 0.0,
+          "two_hop_step1_mid_hits": "0/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 12.26,
+          "b1_decode_ms_per_token": 44.379,
+          "rank": 320,
+          "total_weight_mib": 540.0,
+          "active_hbm_mib_per_token": 540.0,
+          "train_seconds": 47.82
+        },
+        "4_elastic_topk_sparse_memory_XL_xlarge": {
+          "single_hop_hits": "16/54",
+          "single_hop_acc_pct": 29.63,
+          "two_hop_step1_mid_hits": "3/30",
+          "two_hop_final_hits": "0/30",
+          "two_hop_acc_pct": 0.0,
+          "eval_wall_seconds": 15.5,
+          "b1_decode_ms_per_token": 56.968,
+          "num_slots_per_layer": 960,
+          "top_k_active_slots": 16,
+          "total_weight_mib": 363.38,
+          "active_hbm_mib_per_token": 97.88,
+          "train_seconds": 62.59
+        }
+      }
+    }
+  },
+  "experiment_2_tenant_shared_dictionary_s8_subagents": {
+    "medical_hospital_tenant": {
+      "experiment": "Experiment 2 (medical_hospital_tenant): Tenant-Dedicated Shared Dictionary Across S=8 Unseen Subagents vs Global Generic Codebook & Independent SVD",
+      "domain": "medical_hospital_tenant",
+      "num_unseen_subagents": 8,
+      "total_subagent_kv_tokens": 61440,
+      "charter_calibration_tokens": 2816,
+      "one_time_global_calib_seconds": 4.36,
+      "one_time_tenant_calib_seconds": 4.24,
+      "zero_subagent_leakage_in_charter": true,
+      "arms": {
+        "0_full_bf16_kv_oracle": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 8640.0,
+          "total_8_subagents_vram_mib": 8640.0,
+          "effective_compression_across_8_subagents": 1.0,
+          "total_encode_ms_across_8_subagents": 0.0,
+          "mean_kl_bits_per_token": 0.0,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "1_fp8_e4m3_kv": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 4320.0,
+          "total_8_subagents_vram_mib": 4320.0,
+          "effective_compression_across_8_subagents": 2.0,
+          "total_encode_ms_across_8_subagents": 257.9,
+          "mean_kl_bits_per_token": 0.0043,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "2a_global_generic_rvq_2stage": {
+          "shared_tenant_dict_mib": 2.25,
+          "all_8_subagents_private_pointers_mib": 1151.4,
+          "total_8_subagents_vram_mib": 1153.65,
+          "effective_compression_across_8_subagents": 7.49,
+          "total_encode_ms_across_8_subagents": 7429.8,
+          "mean_kl_bits_per_token": 7.2368,
+          "exact_hits": "7/48",
+          "accuracy_pct": 14.58
+        },
+        "2b_tenant_shared_rvq_2stage": {
+          "shared_tenant_dict_mib": 2.25,
+          "all_8_subagents_private_pointers_mib": 1151.4,
+          "total_8_subagents_vram_mib": 1153.65,
+          "effective_compression_across_8_subagents": 7.49,
+          "total_encode_ms_across_8_subagents": 7432.0,
+          "mean_kl_bits_per_token": 8.4186,
+          "exact_hits": "6/48",
+          "accuracy_pct": 12.5
+        },
+        "3a_global_generic_rvq_3stage": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1691.12,
+          "total_8_subagents_vram_mib": 1694.5,
+          "effective_compression_across_8_subagents": 5.1,
+          "total_encode_ms_across_8_subagents": 11040.2,
+          "mean_kl_bits_per_token": 0.8423,
+          "exact_hits": "42/48",
+          "accuracy_pct": 87.5
+        },
+        "3b_tenant_shared_rvq_3stage": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1691.12,
+          "total_8_subagents_vram_mib": 1694.5,
+          "effective_compression_across_8_subagents": 5.1,
+          "total_encode_ms_across_8_subagents": 11046.9,
+          "mean_kl_bits_per_token": 0.5714,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "4a_global_generic_subspace_dict_r256": {
+          "shared_tenant_dict_mib": 9.14,
+          "all_8_subagents_private_pointers_mib": 1088.44,
+          "total_8_subagents_vram_mib": 1097.58,
+          "effective_compression_across_8_subagents": 7.87,
+          "total_encode_ms_across_8_subagents": 432.5,
+          "mean_kl_bits_per_token": 11.8704,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "4b_tenant_shared_subspace_dict_r256_pure": {
+          "shared_tenant_dict_mib": 9.14,
+          "all_8_subagents_private_pointers_mib": 1088.44,
+          "total_8_subagents_vram_mib": 1097.58,
+          "effective_compression_across_8_subagents": 7.87,
+          "total_encode_ms_across_8_subagents": 417.7,
+          "mean_kl_bits_per_token": 3.2193,
+          "exact_hits": "10/48",
+          "accuracy_pct": 20.83
+        },
+        "4c_tenant_shared_subspace_dict_r256_plus_3pct_outlier": {
+          "shared_tenant_dict_mib": 9.14,
+          "all_8_subagents_private_pointers_mib": 1347.31,
+          "total_8_subagents_vram_mib": 1356.45,
+          "effective_compression_across_8_subagents": 6.37,
+          "total_encode_ms_across_8_subagents": 560.2,
+          "mean_kl_bits_per_token": 1.4267,
+          "exact_hits": "41/48",
+          "accuracy_pct": 85.42
+        },
+        "5_independent_per_subagent_svd_r256_ref": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 567.28,
+          "total_8_subagents_vram_mib": 567.28,
+          "effective_compression_across_8_subagents": 15.23,
+          "total_encode_ms_across_8_subagents": 8668.6,
+          "mean_kl_bits_per_token": 1.0536,
+          "exact_hits": "46/48",
+          "accuracy_pct": 95.83
+        }
+      }
+    },
+    "cloud_kernel_code_tenant": {
+      "experiment": "Experiment 2 (cloud_kernel_code_tenant): Tenant-Dedicated Shared Dictionary Across S=8 Unseen Subagents vs Global Generic Codebook & Independent SVD",
+      "domain": "cloud_kernel_code_tenant",
+      "num_unseen_subagents": 8,
+      "total_subagent_kv_tokens": 43008,
+      "charter_calibration_tokens": 1792,
+      "one_time_global_calib_seconds": 4.37,
+      "one_time_tenant_calib_seconds": 4.22,
+      "zero_subagent_leakage_in_charter": true,
+      "arms": {
+        "0_full_bf16_kv_oracle": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 6048.0,
+          "total_8_subagents_vram_mib": 6048.0,
+          "effective_compression_across_8_subagents": 1.0,
+          "total_encode_ms_across_8_subagents": 0.0,
+          "mean_kl_bits_per_token": 0.0,
+          "exact_hits": "38/48",
+          "accuracy_pct": 79.17
+        },
+        "1_fp8_e4m3_kv": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 3024.0,
+          "total_8_subagents_vram_mib": 3024.0,
+          "effective_compression_across_8_subagents": 2.0,
+          "total_encode_ms_across_8_subagents": 163.2,
+          "mean_kl_bits_per_token": 0.0284,
+          "exact_hits": "39/48",
+          "accuracy_pct": 81.25
+        },
+        "2a_global_generic_rvq_2stage": {
+          "shared_tenant_dict_mib": 2.25,
+          "all_8_subagents_private_pointers_mib": 807.15,
+          "total_8_subagents_vram_mib": 809.4,
+          "effective_compression_across_8_subagents": 7.47,
+          "total_encode_ms_across_8_subagents": 5220.2,
+          "mean_kl_bits_per_token": 2.9871,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "2b_tenant_shared_rvq_2stage": {
+          "shared_tenant_dict_mib": 2.25,
+          "all_8_subagents_private_pointers_mib": 807.15,
+          "total_8_subagents_vram_mib": 809.4,
+          "effective_compression_across_8_subagents": 7.47,
+          "total_encode_ms_across_8_subagents": 5220.6,
+          "mean_kl_bits_per_token": 3.6207,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "3a_global_generic_rvq_3stage": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1184.87,
+          "total_8_subagents_vram_mib": 1188.25,
+          "effective_compression_across_8_subagents": 5.09,
+          "total_encode_ms_across_8_subagents": 7753.9,
+          "mean_kl_bits_per_token": 1.6553,
+          "exact_hits": "28/48",
+          "accuracy_pct": 58.33
+        },
+        "3b_tenant_shared_rvq_3stage": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1184.87,
+          "total_8_subagents_vram_mib": 1188.25,
+          "effective_compression_across_8_subagents": 5.09,
+          "total_encode_ms_across_8_subagents": 7755.8,
+          "mean_kl_bits_per_token": 1.3619,
+          "exact_hits": "31/48",
+          "accuracy_pct": 64.58
+        },
+        "4a_global_generic_subspace_dict_r256": {
+          "shared_tenant_dict_mib": 9.14,
+          "all_8_subagents_private_pointers_mib": 761.91,
+          "total_8_subagents_vram_mib": 771.05,
+          "effective_compression_across_8_subagents": 7.84,
+          "total_encode_ms_across_8_subagents": 334.2,
+          "mean_kl_bits_per_token": 15.4762,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "4b_tenant_shared_subspace_dict_r256_pure": {
+          "shared_tenant_dict_mib": 9.14,
+          "all_8_subagents_private_pointers_mib": 761.91,
+          "total_8_subagents_vram_mib": 771.05,
+          "effective_compression_across_8_subagents": 7.84,
+          "total_encode_ms_across_8_subagents": 325.7,
+          "mean_kl_bits_per_token": 2.3432,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "4c_tenant_shared_subspace_dict_r256_plus_3pct_outlier": {
+          "shared_tenant_dict_mib": 9.14,
+          "all_8_subagents_private_pointers_mib": 943.12,
+          "total_8_subagents_vram_mib": 952.26,
+          "effective_compression_across_8_subagents": 6.35,
+          "total_encode_ms_across_8_subagents": 437.8,
+          "mean_kl_bits_per_token": 2.1376,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "5_independent_per_subagent_svd_r256_ref": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 485.65,
+          "total_8_subagents_vram_mib": 485.65,
+          "effective_compression_across_8_subagents": 12.45,
+          "total_encode_ms_across_8_subagents": 8344.4,
+          "mean_kl_bits_per_token": 0.4095,
+          "exact_hits": "36/48",
+          "accuracy_pct": 75.0
+        }
+      }
+    }
+  },
+  "breakthrough_round2_closing_both_gaps": {
+    "breakthrough_1_pure_weight_2hop_100pct": {
+      "experiment": "Breakthrough 1: Surprisal-Weighted rsLoRA & Entity-Resolved Sharp Top-4 Sparse Memory on Unseen 2-Hop (0 Prefix KV)",
+      "zero_two_hop_training_leakage": true,
+      "zero_prefix_kv_at_inference": true,
+      "arms": {
+        "0_bare_base": {
+          "single_hop_hits": "0/48",
+          "single_hop_acc_pct": 0.0,
+          "two_hop_step1_mid_hits": "0/24",
+          "two_hop_single_prompt_final_hits": "0/24",
+          "two_hop_single_prompt_acc_pct": 0.0,
+          "two_hop_dynamic_relay_hits": "0/24",
+          "two_hop_dynamic_relay_acc_pct": 0.0,
+          "eval_wall_seconds": 18.19
+        },
+        "1_full_kv_all_modules": {
+          "single_hop_hits": "38/48",
+          "single_hop_acc_pct": 79.17,
+          "two_hop_step1_mid_hits": "24/24",
+          "two_hop_single_prompt_final_hits": "24/24",
+          "two_hop_single_prompt_acc_pct": 100.0,
+          "two_hop_dynamic_relay_hits": "14/24",
+          "two_hop_dynamic_relay_acc_pct": 58.33,
+          "eval_wall_seconds": 29.0
+        },
+        "2_surprisal_rslora_joint_M_r64": {
+          "single_hop_hits": "48/48",
+          "single_hop_acc_pct": 100.0,
+          "two_hop_step1_mid_hits": "17/24",
+          "two_hop_single_prompt_final_hits": "2/24",
+          "two_hop_single_prompt_acc_pct": 8.33,
+          "two_hop_dynamic_relay_hits": "24/24",
+          "two_hop_dynamic_relay_acc_pct": 100.0,
+          "eval_wall_seconds": 13.52,
+          "total_weight_mib": 130.5,
+          "active_hbm_mib_per_token": 130.5,
+          "train_seconds": 46.47
+        },
+        "2_surprisal_rslora_joint_XL_r320": {
+          "single_hop_hits": "47/48",
+          "single_hop_acc_pct": 97.92,
+          "two_hop_step1_mid_hits": "24/24",
+          "two_hop_single_prompt_final_hits": "19/24",
+          "two_hop_single_prompt_acc_pct": 79.17,
+          "two_hop_dynamic_relay_hits": "23/24",
+          "two_hop_dynamic_relay_acc_pct": 95.83,
+          "eval_wall_seconds": 16.16,
+          "total_weight_mib": 418.5,
+          "active_hbm_mib_per_token": 418.5,
+          "train_seconds": 48.71
+        },
+        "3_sharp_entity_sparse_memory_M_160slots": {
+          "single_hop_hits": "48/48",
+          "single_hop_acc_pct": 100.0,
+          "two_hop_step1_mid_hits": "16/24",
+          "two_hop_single_prompt_final_hits": "0/24",
+          "two_hop_single_prompt_acc_pct": 0.0,
+          "two_hop_dynamic_relay_hits": "23/24",
+          "two_hop_dynamic_relay_acc_pct": 95.83,
+          "eval_wall_seconds": 14.93,
+          "num_slots_per_upper_layer": 160,
+          "top_k_active_slots": 4,
+          "total_weight_mib": 137.91,
+          "active_hbm_mib_per_token": 106.22,
+          "train_seconds": 65.08
+        },
+        "3_sharp_entity_sparse_memory_XL_960slots_top4": {
+          "single_hop_hits": "48/48",
+          "single_hop_acc_pct": 100.0,
+          "two_hop_step1_mid_hits": "6/24",
+          "two_hop_single_prompt_final_hits": "2/24",
+          "two_hop_single_prompt_acc_pct": 8.33,
+          "two_hop_dynamic_relay_hits": "24/24",
+          "two_hop_dynamic_relay_acc_pct": 100.0,
+          "eval_wall_seconds": 21.55,
+          "num_slots_per_upper_layer": 960,
+          "top_k_active_slots": 4,
+          "total_weight_mib": 310.56,
+          "active_hbm_mib_per_token": 116.38,
+          "train_seconds": 66.44
+        }
+      }
+    },
+    "breakthrough_2a_medical_tenant_int4_escape": {
+      "experiment": "Experiment 2 (medical_hospital_tenant): Tenant-Dedicated Shared Dictionary Across S=8 Unseen Subagents vs Global Generic Codebook & Independent SVD",
+      "domain": "medical_hospital_tenant",
+      "num_unseen_subagents": 8,
+      "total_subagent_kv_tokens": 61440,
+      "charter_calibration_tokens": 2816,
+      "one_time_global_calib_seconds": 4.32,
+      "one_time_tenant_calib_seconds": 4.22,
+      "zero_subagent_leakage_in_charter": true,
+      "arms": {
+        "0_full_bf16_kv_oracle": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 8640.0,
+          "total_8_subagents_vram_mib": 8640.0,
+          "effective_compression_across_8_subagents": 1.0,
+          "total_encode_ms_across_8_subagents": 0.0,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.0,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "1_fp8_e4m3_kv": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 4320.0,
+          "total_8_subagents_vram_mib": 4320.0,
+          "effective_compression_across_8_subagents": 2.0,
+          "total_encode_ms_across_8_subagents": 256.7,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.002,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "3a_global_generic_rvq_3stage": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1691.12,
+          "total_8_subagents_vram_mib": 1694.5,
+          "effective_compression_across_8_subagents": 5.1,
+          "total_encode_ms_across_8_subagents": 10463.6,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.6386,
+          "exact_hits": "46/48",
+          "accuracy_pct": 95.83
+        },
+        "3b_tenant_shared_rvq_3stage_batched": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1691.12,
+          "total_8_subagents_vram_mib": 1694.5,
+          "effective_compression_across_8_subagents": 5.1,
+          "total_encode_ms_across_8_subagents": 10463.7,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.5994,
+          "exact_hits": "46/48",
+          "accuracy_pct": 95.83
+        },
+        "3c_tenant_rvq_2stage_plus_int4_escape_tau026": {
+          "shared_tenant_dict_mib": 2.25,
+          "all_8_subagents_private_pointers_mib": 2714.72,
+          "total_8_subagents_vram_mib": 2716.97,
+          "effective_compression_across_8_subagents": 3.18,
+          "total_encode_ms_across_8_subagents": 7315.8,
+          "escaped_head_token_pct": 70.03,
+          "mean_kl_bits_per_token": 0.0,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "3d_tenant_rvq_3stage_plus_int4_escape_tau024": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1769.45,
+          "total_8_subagents_vram_mib": 1772.83,
+          "effective_compression_across_8_subagents": 4.87,
+          "total_encode_ms_across_8_subagents": 10602.9,
+          "escaped_head_token_pct": 3.33,
+          "mean_kl_bits_per_token": 0.3187,
+          "exact_hits": "45/48",
+          "accuracy_pct": 93.75
+        },
+        "5_independent_per_subagent_svd_r256_ref": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 567.28,
+          "total_8_subagents_vram_mib": 567.28,
+          "effective_compression_across_8_subagents": 15.23,
+          "total_encode_ms_across_8_subagents": 8611.6,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 1.1129,
+          "exact_hits": "44/48",
+          "accuracy_pct": 91.67
+        }
+      }
+    },
+    "breakthrough_2b_code_hex_tenant_int4_escape": {
+      "experiment": "Experiment 2 (cloud_kernel_code_tenant): Tenant-Dedicated Shared Dictionary Across S=8 Unseen Subagents vs Global Generic Codebook & Independent SVD",
+      "domain": "cloud_kernel_code_tenant",
+      "num_unseen_subagents": 8,
+      "total_subagent_kv_tokens": 43008,
+      "charter_calibration_tokens": 1792,
+      "one_time_global_calib_seconds": 4.35,
+      "one_time_tenant_calib_seconds": 4.22,
+      "zero_subagent_leakage_in_charter": true,
+      "arms": {
+        "0_full_bf16_kv_oracle": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 6048.0,
+          "total_8_subagents_vram_mib": 6048.0,
+          "effective_compression_across_8_subagents": 1.0,
+          "total_encode_ms_across_8_subagents": 0.0,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.0,
+          "exact_hits": "39/48",
+          "accuracy_pct": 81.25
+        },
+        "1_fp8_e4m3_kv": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 3024.0,
+          "total_8_subagents_vram_mib": 3024.0,
+          "effective_compression_across_8_subagents": 2.0,
+          "total_encode_ms_across_8_subagents": 163.2,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.0345,
+          "exact_hits": "38/48",
+          "accuracy_pct": 79.17
+        },
+        "3a_global_generic_rvq_3stage": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1184.87,
+          "total_8_subagents_vram_mib": 1188.25,
+          "effective_compression_across_8_subagents": 5.09,
+          "total_encode_ms_across_8_subagents": 7343.3,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 2.464,
+          "exact_hits": "17/48",
+          "accuracy_pct": 35.42
+        },
+        "3b_tenant_shared_rvq_3stage_batched": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1184.87,
+          "total_8_subagents_vram_mib": 1188.25,
+          "effective_compression_across_8_subagents": 5.09,
+          "total_encode_ms_across_8_subagents": 7344.8,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 1.6162,
+          "exact_hits": "32/48",
+          "accuracy_pct": 66.67
+        },
+        "3c_tenant_rvq_2stage_plus_int4_escape_tau026": {
+          "shared_tenant_dict_mib": 2.25,
+          "all_8_subagents_private_pointers_mib": 1977.62,
+          "total_8_subagents_vram_mib": 1979.87,
+          "effective_compression_across_8_subagents": 3.05,
+          "total_encode_ms_across_8_subagents": 5150.3,
+          "escaped_head_token_pct": 74.93,
+          "mean_kl_bits_per_token": 0.0519,
+          "exact_hits": "39/48",
+          "accuracy_pct": 81.25
+        },
+        "3d_tenant_rvq_3stage_plus_int4_escape_tau024": {
+          "shared_tenant_dict_mib": 3.38,
+          "all_8_subagents_private_pointers_mib": 1305.94,
+          "total_8_subagents_vram_mib": 1309.31,
+          "effective_compression_across_8_subagents": 4.62,
+          "total_encode_ms_across_8_subagents": 7463.7,
+          "escaped_head_token_pct": 7.58,
+          "mean_kl_bits_per_token": 0.5038,
+          "exact_hits": "37/48",
+          "accuracy_pct": 77.08
+        },
+        "5_independent_per_subagent_svd_r256_ref": {
+          "shared_tenant_dict_mib": 0.0,
+          "all_8_subagents_private_pointers_mib": 485.65,
+          "total_8_subagents_vram_mib": 485.65,
+          "effective_compression_across_8_subagents": 12.45,
+          "total_encode_ms_across_8_subagents": 8304.3,
+          "escaped_head_token_pct": 0.0,
+          "mean_kl_bits_per_token": 0.4635,
+          "exact_hits": "36/48",
+          "accuracy_pct": 75.0
+        }
+      }
+    }
+  }
+}

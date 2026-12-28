@@ -1,0 +1,91 @@
+{
+  "study": "Closeout Verification: 1K Short-Prompt No-Latent Graph Bypass + Unified True-Q OMP Compiler Inside Native HayateLLM Engine",
+  "1_short_1k_no_lat_graph_bypass": {
+    "before_fix_seconds": 24.18,
+    "before_fix_tok_per_s": 677.7,
+    "after_fix_seconds": 11.12,
+    "after_fix_tok_per_s": 1473.1,
+    "speedup_vs_before": 2.17
+  },
+  "2_in_engine_100q_random_keys_and_overrides": {
+    "total_tokens": 4613,
+    "unified_true_q_omp_per_window_compile_seconds": [
+      12.91,
+      13.68,
+      15.52
+    ],
+    "unified_true_q_omp_total_compile_seconds": 42.11,
+    "pure_weight_mib": 64.44,
+    "compression_vs_bf16": 10.07,
+    "native_l1_full_kv_in_hayate_engine": {
+      "1_early_rounds_exact_keys_n24": {
+        "hits": "14/24",
+        "acc_pct": 58.33
+      },
+      "2_rounds7_8_live_state_override_n16": {
+        "hits": "14/16",
+        "acc_pct": 87.5
+      },
+      "3_lowercase_nohyphen_corner_n24": {
+        "hits": "19/24",
+        "acc_pct": 79.17
+      },
+      "4_cross_round_single_pass_2hop_n20": {
+        "hits": "20/20",
+        "acc_pct": 100.0
+      },
+      "6_offtopic_general_iq_n16": {
+        "hits": "14/16",
+        "acc_pct": 87.5
+      },
+      "overall_100q": {
+        "hits": "81/100",
+        "acc_pct": 81.0
+      },
+      "engine_eval_seconds": 3.95
+    },
+    "pure_weight_multi_slot_tensorcore_in_hayate_engine": {
+      "1_early_rounds_exact_keys_n24": {
+        "hits": "15/24",
+        "acc_pct": 62.5
+      },
+      "2_rounds7_8_live_state_override_n16": {
+        "hits": "16/16",
+        "acc_pct": 100.0
+      },
+      "3_lowercase_nohyphen_corner_n24": {
+        "hits": "18/24",
+        "acc_pct": 75.0
+      },
+      "4_cross_round_single_pass_2hop_n20": {
+        "hits": "20/20",
+        "acc_pct": 100.0
+      },
+      "6_offtopic_general_iq_n16": {
+        "hits": "14/16",
+        "acc_pct": 87.5
+      },
+      "overall_100q": {
+        "hits": "83/100",
+        "acc_pct": 83.0
+      },
+      "engine_eval_seconds": 4.53
+    }
+  },
+  "3_in_engine_20tenant_concurrent_public_longmemeval_ku20": {
+    "median_per_user_compile_seconds": 51.03,
+    "total_pure_weight_mib_20users": 2152.79,
+    "compression_vs_bf16": 6.79,
+    "concurrent_20user_batch_gen_seconds": 2.52,
+    "native_l1_full_kv_in_hayate_engine": {
+      "latest_belief_20_pass": "16/20",
+      "latest_belief_judge_acc_pct": 80.0,
+      "latest_token_f1": 0.3917
+    },
+    "pure_weight_20slot_concurrent_in_hayate_engine": {
+      "latest_belief_20_pass": "16/20",
+      "latest_belief_judge_acc_pct": 80.0,
+      "latest_token_f1": 0.3695
+    }
+  }
+}

@@ -6,16 +6,33 @@
 
 **[English](README.md) | [简体中文](README_ZH.md)**
 
-HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推理引擎（起步参考 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)），核心围绕**双模态分级参数化与潜空间权重缓存**（`L0–L3` 时序 Prefix-to-LoRA + 免解压 `INT8` 分页薄目录权重池）。
+HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推理引擎（起步参考 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)），核心围绕 **按窗口纯权重指数场缓存（`v0.4`，零 SVD、零逐词 KV 目录）** 与 **分级参数化/分页潜空间权重池**（`L0–L3`）。
 
-不同于传统推理引擎为每个 32K 长上下文用户常驻数 GiB 原始 KV Cache、或频繁通过 PCIe 总线从主机内存搬运数 GiB 块数据，HayateLLM 在 `L1` 分页 KV 驱逐时**免额外模型前向（Zero-Forward）**直接将其压缩为约 **`~250 MiB` 常驻显存的 `INT8` 薄目录 + 逐层权重字典**（服务期占用 **`0 GB` 主机内存**、`0` PCIe 搬运），把节省下来的显存直接转化为**单卡 5.6×–11.6× 的常驻租户容量**与**同卡多大模型混部吞吐**。
+不同于传统推理引擎为每个 32K 长上下文用户常驻数 GiB 原始 KV Cache、或频繁通过 PCIe 总线从主机内存搬运数 GiB 块数据，HayateLLM `v0.4` 将长上下文按粗粒度时间窗直接编译为**逐层 `INT8` 指数关联纯权重块 $(W_K, b_\ell, W_V)$**（单 32K 槽位约 `296 MiB`，大小随窗口数 $O(W)$ 阶梯增长，严禁混同于固定大小 $O(1)$ LoRA；**`0` SVD、`0` 逐词 $O(T)$ 目录、服务期 `0 GB` 主机内存**；在单块 [Attention Matching (`arXiv:2602.16284`)](https://arxiv.org/abs/2602.16284) 基础上扩展了非重叠时序窗口反 RoPE 锚定 `win_lags`、跨头并行 `Block-OMP` 以及 4 请求同槽打包 BF16 Tensor-Core `tl.dot` + 108-SM Split-K Triton 内核）。
 
 ---
 
 ## Headline Showdown — 单张 80GB A100 满载对决最新 SOTA `vLLM 0.35.0 (+ LMCache 0.5.9)` 与 `SGLang 1.0.1 (+ Kernel HiCache)`
 
-在独占物理 **NVIDIA A100-PCIE-80GB**（`CUDA 13.0/13.2`）上将各家显存打满，直接硬碰硬对决 **2026 年 12 月最新官方 SOTA 正式版**——包括 `vLLM 0.35.0`（V1 异步调度 + `FlashInfer 0.7.6.post1` + Piecewise/Full CUDA Graph + 原生异步 `OffloadingConnector`）、`LMCache 0.5.9`（CUDA-IPC 零拷贝多进程内存池）与 `SGLang 1.0.1`（58 档 Piecewise Prefill CUDA Graph + `FlashInfer 0.7.7` + 零拷贝 GPU 核级 `hicache_io_backend="kernel"`），并为对手开启 **320–420 GB 预热锁页主机内存与独占 PCIe 4.0 x16 总线**：
-实测回执与复现脚本：[2026-12 最新 SOTA 对决回执 JSON](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [真实开源 Mooncake + LongBench + ShareGPT 变长轨迹回执 JSON](artifacts/hierarchical_cache_v1/real_world_mooncake_and_longbench_sota_showdown.json) · [SOTA 压测脚本](experiments/hierarchical_cache_bench/sota_vllm035_sglang101_showdown.py) · [真实变长轨迹脚本](experiments/hierarchical_cache_bench/real_world_mooncake_and_longbench_sota_showdown.py) · [早期 v0.26/v0.5 回执 JSON](artifacts/hierarchical_cache_v1/full-80gb-card-saturation-and-3model-colocation-report.json)
+在独占物理 **NVIDIA A100-PCIE-80GB**（`CUDA 13.0/13.2`）上硬碰硬对决 **2026 年 12 月最新官方 SOTA 正式版**——包括 `vLLM 0.35.0`、`LMCache 0.5.9` 与 `SGLang 1.0.1 (+ Kernel HiCache)`，并为对手开启 **320–420 GB 预热锁页主机内存与独占 PCIe 4.0 x16 总线**：
+实测回执与复现脚本：[v0.4 纯权重 SOTA 对决回执 JSON](artifacts/hierarchical_cache_v1/hayate-windowed-pure-weight-sota-showdown.json) · [v0.4 四大严苛套件全量审计 JSON](artifacts/hierarchical_cache_v1/comprehensive-four-suites-windowed-weight-audit.json) · [v0.4 统一编译器与 1K 旁路验证 JSON](artifacts/hierarchical_cache_v1/hayate-engine-unified-compiler-and-1k-verify.json) · [2026-12 SOTA 对决回执 JSON](artifacts/hierarchical_cache_v1/sota_vllm035_sglang101_showdown.json) · [真实开源 Mooncake + LongBench + ShareGPT 回执 JSON](artifacts/hierarchical_cache_v1/real_world_mooncake_and_longbench_sota_showdown.json)
+
+### 0. `v0.4` 全新突破 — 按窗口指数纯权重引擎（`零 SVD` · `零逐词目录` · `BF16 Tensor-Core + 108-SM Split-K`）
+
+| 单张 `A100 80GB` 实测场景（`HayateLLM` 主机内存 `0 GB`） | **`HayateLLM v0.4`（按窗口纯权重）** | `HayateLLM v0.3.1`（SVD 薄目录） | `vLLM 0.35.0 FP8`（纯 GPU / `+320–420G LMCache 0.5.9`） | `SGLang 1.0.1 FP8`（纯 GPU / `+320G Kernel HiCache`） |
+| :--- | :---: | :---: | :---: | :---: |
+| **`16 × 32K` 常驻租户**（`B=128`，穿插 / 分组） | **`2,743.4 / 2,747.0 tok/s`** | `479.3 / 563.3 tok/s` | `558.3 / 570.2 tok/s` *(纯 GPU)* | `518.1 / 533.4 tok/s` *(纯 GPU)* |
+| **`48 × 32K` 常驻租户**（`B=128`，穿插 / 分组） | **`2,344.8 / 2,217.0 tok/s`** | `444.2 / 535.6 tok/s` | `31.8` *(纯 GPU)* / `360.8` *(LMCache)* | `31.7` *(纯 GPU)* / `296.0` *(HiCache)* |
+| **`128 × 32K` 独立租户（410 万词）** | **`1,470.0 tok/s` (`11.15s`)** | `304.8 tok/s` (`53.75s`) | `26.6` *(纯 GPU)* / `359.7` *(420G LMCache)* | `26.5` *(纯 GPU)* / `294.8` *(320G HiCache)* |
+| **同卡混部 `3× 8B` 大模型（`48 × 32K` 租户）** | **`1,126.1 tok/s` (`10.91s`)** | `405.2 tok/s` (`30.33s`) | `23.7` *(纯 GPU)* / `124.0` *(240G LMCache)* | `24.3` *(纯 GPU)* / `107.4` *(192G HiCache)* |
+| **`32K` 单并发 `B=1` 解码 `TPOT` / `B=32` 吞吐** | **`13.67 ms/词` (`70.7 tok/s`) · `1,217.4 tok/s`** | `17.14 ms/词` · `388.6 tok/s` | `13.42 ms/词` · `387.3 tok/s` | `13.89 ms/词` · `346.0 tok/s` |
+| **短文本 `1K` 对话（`128` 租户，`no_lat` 静态图旁路）** | **`1,473.1 tok/s`**（`0` 权重池核发射） | `1,490.9 tok/s` | `1,698.5 tok/s` | `1,636.9 tok/s` |
+
+- **四大套件严苛实测与真实物理边界披露（[完整报告](artifacts/hierarchical_cache_v1/comprehensive-four-suites-windowed-weight-audit.md)）**：
+  - **跨架构与稀疏 MoE 攻克（Suite 1）**：不冻结下游 6,144 个路由专家，彻底解决此前固定秩 $O(1)$ LoRA 在 `Qwen3-30B-A3B`（128 专家稀疏 MoE）上 `12.5%–25.0%` 的崩盘——原生引擎内 100 题精确密码/动态改口/双跳达 **`86.0%`** vs `Full BF16 KV` `90.0%`（$p = 0.3438$），20 租户并发 `LongMemEval` 达 **`60.0%` (`F1=0.382`)** vs `Full KV` `65.0%` (`F1=0.338`, $p = 1.0000$)；无 QK-Norm 的 `Meta-Llama-3.1-8B-Instruct` 达 **`87.0%`** vs `93.0%`（$p = 0.2101$）。
+  - **大样本 3 随机种子（`42 / 137 / 2026`）显著性检验（Suite 2）**：全量公开 **`LongMemEval (N=78, 7.56× 压缩)`** 3 种子均值 **`68.80% ± 1.21%`**，与 `Full BF16 KV`（`73.08%`, $p = 0.34 \sim 0.73$）和 `FP8 KV`（`71.79%`, $p = 0.45 \sim 1.00$）统计无显著差异，比同显存 `SnapKV-15%`（`38.46%`）高出 **`+30.34` 个百分点（$p < 0.0005$）**；公开 **`THUDM/LongBench`（`9.44×` 压缩）** 真-Q 回声快编达 **`46.26%`** vs `Full KV` `48.53%`（$p = 0.1094$，多跳 `hotpotqa` `57.08%` vs `52.54%`）。
+  - **拒答防幻觉、`<think>` 慢思考与 512 词长摘要（Suite 3）**：40 道近邻实体陷阱（`Node-01Z`）**拒答率 `100.0%`（幻觉率 `0.0%`）**、可答对照 `70.0%`（`SnapKV-16%` 因 `100%` 盲目误拒跌至 `0.0%`）；开启 `<think>`（`768` 词）后 `MED` 医疗多分支达 **`85.0%`** vs `Full KV` `80.0%`（$p = 1.0000$），双跳覆盖 **`95.0%`** vs `100.0%`；`gov_report` 512 词长摘要保住 **`96.6%` ROUGE-L**（`20.99` vs `21.72`）。
+  - **诚实边界披露（真-Q 编译耗时 vs 0 前向合成探针掉点）**：因 $W_Q \neq W_K$，0 前向合成键快编（`3.75s/篇`）在 `LongBench N=200` 上 F1 会降至 `36.16% ± 0.16%`（仍高于 `SnapKV-15%` `31.21%`，但低于真-Q 快编 `46.26%`），而真-Q 快编单篇约需 `28–35s`。因此 `v0.4` 纯权重定位于**多轮高频复用 Agent 记忆（$K \ge 10$）、共享领域知识库与无海量主机内存/多模型混部 GPU 节点**（128 篇超显存变长 `LongBench` 0 GB 主机内存下热态 `320.1–399.3 tok/s`，比纯 GPU `vLLM/SGLang` 快 `10×–12.6×`），而非富裕 `240+ GiB` 主机内存下的短命 $K \le 4$ 会话。
 
 ### 1. 单模型把 80GB 整卡打满：单卡常驻 **128 个 32K 租户（410 万词）**（`Qwen3-8B`，`B=128`，输出 `16,384` 词）
 

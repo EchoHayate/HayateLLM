@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import math
+import unittest
+import torch
+
+from tinyvllm.lora.streaming_lsm_kv_field import (
+    PackedLayerWeightSlice,
+    StreamingLSMWeightLayer,
+    combine_neural_field_with_live_kv,
+)
+from tinyvllm.lora.triton_windowed_exp_field import (
+    CompiledWindowedWeightLayer,
+    _rotate_delta_pytorch,
+    seal_window_layer_batched_omp_fast,
+)
+
+
+class TestTritonWindowedExpField(unittest.TestCase):
+    def test_compiled_windowed_layer_matches_streaming_lsm_and_live_kv_merge(self) -> None:
+        torch.manual_seed(101)
+        d = 64
+        half = d // 2
+        inv_freq = 1.0 / (1000000.0 ** (torch.arange(0, half, dtype=torch.float32) / half))
+
+        sink_k = torch.randn(2, 3, d) * 0.5
+        sink_v = torch.randn(2, 3, d) * 0.5
+        lsm = StreamingLSMWeightLayer(4, 2, d, sink_k, sink_v)
+
+        sketch = torch.randn(2, 16, d)
+        # Window 0: ragged widths (12, 28)
+        sl0 = PackedLayerWeightSlice.from_head_lists(
+            1, 3, 103,
+            [torch.randn(12, d) * 0.6, torch.randn(28, d) * 0.6],
+            [torch.randn(12) * 0.2, torch.randn(28) * 0.2],
+            [torch.randn(12, d) * 0.6, torch.randn(28, d) * 0.6],
+            sketch,
+        )
+        # Window 1: ragged widths (20, 10)
+        sl1 = PackedLayerWeightSlice.from_head_lists(
+            1, 103, 203,
+            [torch.randn(20, d) * 0.6, torch.randn(10, d) * 0.6],
+            [torch.randn(20) * 0.2, torch.randn(10) * 0.2],
+            [torch.randn(20, d) * 0.6, torch.randn(10, d) * 0.6],
+            sketch,
+        )
+        lsm.append_l1_slice(sl0)
+        lsm.append_l1_slice(sl1)
+
+        comp = CompiledWindowedWeightLayer.from_streaming_lsm_layer(lsm, inv_freq, lag_step=96, lag_cap=384)
+        self.assertEqual(comp.num_windows, 2)
+        self.assertEqual(comp.used_neurons, 12 + 28 + 20 + 10)
+
+        # Test at extreme sequence clock pos = 180,000!
+        n_tok = 5
+        q_unrot = torch.randn(n_tok, 4, d) * 0.6
+        q_pos = torch.arange(180000, 180000 + n_tok, dtype=torch.long)
+        u_loc = torch.arange(0, n_tok, dtype=torch.int32)
+        q_rot = _rotate_delta_pytorch(q_unrot, q_pos.float(), inv_freq)
+
+        mu_comp, lse_comp = comp.forward_fused(q_rot, q_pos, u_loc, has_active_live_tail=False)
+
+        # Reference via StreamingLSMWeightLayer with explicit per-slice rotated queries
+        q_sink = _rotate_delta_pytorch(q_unrot, 2048.0 + u_loc.float(), inv_freq).permute(1, 0, 2).unsqueeze(0)
+        q_w0 = _rotate_delta_pytorch(q_unrot, 96.0 + u_loc.float(), inv_freq).permute(1, 0, 2).unsqueeze(0)
+        q_w1 = _rotate_delta_pytorch(q_unrot, 0.0 + u_loc.float(), inv_freq).permute(1, 0, 2).unsqueeze(0)
+        mu_ref, lse_ref = lsm.query_field(q_sink, q_states_per_slice=[q_w0, q_w1])
+        mu_ref = mu_ref[0].permute(1, 0, 2)
+        lse_ref = lse_ref[0, :, :, 0].permute(1, 0)
+
+        self.assertTrue(torch.allclose(mu_comp.float(), mu_ref.float(), atol=2e-3))
+        self.assertTrue(torch.allclose(lse_comp.float(), lse_ref.float(), atol=2e-3))
+
+        # Test fused active live-window merge (`has_active_live_tail=True`)
+        live_k = torch.randn(1, 2, 16, d) * 0.5
+        live_v = torch.randn(1, 2, 16, d) * 0.5
+        k_rep = live_k.repeat_interleave(2, dim=1)
+        v_rep = live_v.repeat_interleave(2, dim=1)
+        q_4d = q_rot.permute(1, 0, 2).unsqueeze(0)  # [1, 4, n_tok, d]
+        sc = 1.0 / math.sqrt(float(d))
+        z_live = torch.matmul(q_4d.float(), k_rep.float().transpose(-1, -2)) * sc
+        live_lse = torch.logsumexp(z_live, dim=-1)  # [1, 4, n_tok] -> [4, n_tok]
+        live_o = torch.matmul(torch.softmax(z_live, dim=-1), v_rep.float())[0].permute(1, 0, 2)  # [n_tok, 4, d]
+
+        mu_fused, _ = comp.forward_fused(
+            q_rot, q_pos, u_loc, has_active_live_tail=True, live_o=live_o, live_lse=live_lse[0]
+        )
+
+        # Reference merge (`has_active_live_tail=True` shifts sealed windows by +96 -> lags 192, 96)
+        q_w0_live = _rotate_delta_pytorch(q_unrot, 192.0 + u_loc.float(), inv_freq).permute(1, 0, 2).unsqueeze(0)
+        q_w1_live = _rotate_delta_pytorch(q_unrot, 96.0 + u_loc.float(), inv_freq).permute(1, 0, 2).unsqueeze(0)
+        f_mu_l, f_ell_l = lsm.query_field(q_sink, q_states_per_slice=[q_w0_live, q_w1_live])
+        ref_merged = combine_neural_field_with_live_kv(q_4d, f_mu_l, f_ell_l, live_k, live_v, is_causal_local=False, scale=sc)
+        ref_merged_3d = ref_merged[0].permute(1, 0, 2)
+        self.assertTrue(torch.allclose(mu_fused.float(), ref_merged_3d.float(), atol=2e-3))
+
+    def test_batched_omp_fast_adaptive_head_sealing(self) -> None:
+        torch.manual_seed(202)
+        d = 32
+        t_ctx = 96
+        # Head 0: 4 repeated clusters (compresses easily at lowest ratio 0.12!)
+        # Head 1: 32 orthogonal high-norm needles (steps up to higher ratio!)
+        k0 = torch.randn(4, d).repeat(24, 1) + 0.01 * torch.randn(t_ctx, d)
+        v0 = torch.randn(4, d).repeat(24, 1) + 0.01 * torch.randn(t_ctx, d)
+        k1 = torch.randn(t_ctx, d) * 2.2
+        v1 = torch.randn(t_ctx, d) * 2.2
+        k_win = torch.stack([k0, k1], dim=0)
+        v_win = torch.stack([v0, v1], dim=0)
+
+        q_tr = torch.randn(2, 256, d)
+        q_vl = q_tr[:, :64, :] + 0.03 * torch.randn(2, 64, d)
+        cos_0 = torch.ones(d)
+        sin_0 = torch.zeros(d)
+
+        wk_l, wb_l, wv_l, errs = seal_window_layer_batched_omp_fast(
+            k_win, v_win, q_tr, q_vl, cos_0, sin_0,
+            rel_error_tol=0.03,
+            candidate_ratios=(0.15, 0.45, 0.85),
+            polish_steps=18,
+        )
+        self.assertEqual(len(wk_l), 2)
+        self.assertLess(wk_l[0].shape[0], wk_l[1].shape[0])
+        self.assertLess(errs[0], 0.03)
+
+    def test_multislot_windowed_pool_decode_and_prefill_parity(self) -> None:
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            MultiSlotWindowedExpFieldPool,
+            build_windowed_exp_field_template_fast,
+        )
+        from tinyvllm.utils.context import reset_context, set_context
+
+        torch.manual_seed(303)
+        d = 128
+        inv_freq = 1.0 / (1000000.0 ** (torch.arange(0, d, 2, dtype=torch.float32) / float(d)))
+        rec1 = build_windowed_exp_field_template_fast(
+            1, 8, 2, d, 400, sink_tokens=4, num_windows=2, neurons_per_window_head=24, seed=11, device="cpu"
+        )
+        rec2 = build_windowed_exp_field_template_fast(
+            1, 8, 2, d, 600, sink_tokens=4, num_windows=3, neurons_per_window_head=20, seed=22, device="cpu"
+        )
+
+        step_cache: dict = {}
+        pool = MultiSlotWindowedExpFieldPool(
+            8, 2, d, inv_freq,
+            max_slots=4, max_windows_per_slot=4, max_neurons_per_slot_head=128,
+            is_first_layer=True, shared_step_cache=step_cache, device="cpu",
+        )
+        pool.load_slot(1, rec1.per_layer_sink_k[0], rec1.per_layer_sink_v[0], rec1.per_layer_slices[0])
+        pool.load_slot(2, rec2.per_layer_sink_k[0], rec2.per_layer_sink_v[0], rec2.per_layer_slices[0])
+
+        # Reference single-slot CompiledWindowedWeightLayer for Slot 1 & Slot 2
+        c1 = CompiledWindowedWeightLayer(8, 2, d, inv_freq, rec1.per_layer_sink_k[0], rec1.per_layer_sink_v[0], lag_cap=16384, use_true_window_spans=True, device="cpu")
+        for sl in rec1.per_layer_slices[0]:
+            c1.append_packed_window(sl)
+        c2 = CompiledWindowedWeightLayer(8, 2, d, inv_freq, rec2.per_layer_sink_k[0], rec2.per_layer_sink_v[0], lag_cap=16384, use_true_window_spans=True, device="cpu")
+        for sl in rec2.per_layer_slices[0]:
+            c2.append_packed_window(sl)
+
+        # Decode batch of 4: [slot 1, slot 0 (inactive), slot 2, slot 1]
+        q_dec = torch.randn(4, 8, d, dtype=torch.bfloat16)
+        o_loc = torch.randn(4, 1, 8, d, dtype=torch.bfloat16) * 0.3
+        lse_loc = torch.randn(4, 8, 1, dtype=torch.float32)
+        slots_b = torch.tensor([1, 0, 2, 1], dtype=torch.int64)
+        ctx_lens = torch.tensor([15, 10, 25, 40], dtype=torch.int32)
+        sc = 1.0 / math.sqrt(float(d))
+
+        set_context(False, context_lens=ctx_lens)
+        try:
+            merged_dec = pool.merge_decode_cudagraph_safe(q_dec, o_loc, lse_loc, slots_b, sc)
+        finally:
+            reset_context()
+
+        # Slot 0 row passes through untouched
+        self.assertTrue(torch.equal(merged_dec[1], o_loc[1]))
+        # Slot 1 & Slot 2 rows match exact CompiledWindowedWeightLayer reference
+        ref0, _ = c1.forward_fused(q_dec[0:1], torch.tensor([14]), torch.tensor([14], dtype=torch.int32), live_o=o_loc[0:1, 0], live_lse=lse_loc[0:1, :, 0], sm_scale=sc)
+        ref2, _ = c2.forward_fused(q_dec[2:3], torch.tensor([24]), torch.tensor([24], dtype=torch.int32), live_o=o_loc[2:3, 0], live_lse=lse_loc[2:3, :, 0], sm_scale=sc)
+        self.assertTrue(torch.allclose(merged_dec[0, 0].float(), ref0[0].float(), atol=1e-2))
+        self.assertTrue(torch.allclose(merged_dec[2, 0].float(), ref2[0].float(), atol=1e-2))
+
+        # Prefill varlen: seq 0 (len 3, slot 2), seq 1 (len 2, slot 0)
+        q_pref = torch.randn(5, 8, d, dtype=torch.bfloat16)
+        o_pref = torch.randn(5, 8, d, dtype=torch.bfloat16) * 0.3
+        lse_pref = torch.randn(8, 5, dtype=torch.float32)
+        cu_q = torch.tensor([0, 3, 5], dtype=torch.int32)
+        set_context(True, cu_seqlens_q=cu_q, cu_seqlens_k=cu_q)
+        try:
+            merged_pref = pool.merge_prefill_varlen(q_pref, o_pref, lse_pref, cu_q, (2, 0), sc)
+        finally:
+            reset_context()
+        self.assertTrue(torch.equal(merged_pref[3:5], o_pref[3:5]))
+        ref_p, _ = c2.forward_fused(q_pref[:3], torch.tensor([0, 1, 2]), torch.tensor([0, 1, 2], dtype=torch.int32), live_o=o_pref[:3], live_lse=lse_pref[:, :3].t(), sm_scale=sc)
+        self.assertTrue(torch.allclose(merged_pref[:3].float(), ref_p.float(), atol=1e-2))
+
+    def test_tp2_head_sharding_parity(self) -> None:
+        from torch import nn
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            MultiSlotWindowedExpFieldPool,
+            build_windowed_exp_field_template_fast,
+            load_windowed_receipt_into_slot,
+        )
+        from tinyvllm.utils.context import reset_context, set_context
+
+        torch.manual_seed(404)
+        d = 128
+        inv_freq = 1.0 / (1000000.0 ** (torch.arange(0, d, 2, dtype=torch.float32) / float(d)))
+        full_rec = build_windowed_exp_field_template_fast(
+            1, 8, 4, d, 500, sink_tokens=4, num_windows=2, neurons_per_window_head=16, seed=77, device="cpu"
+        )
+
+        class _DummyModel(nn.Module):
+            pass
+
+        m_full = _DummyModel()
+        p_full = MultiSlotWindowedExpFieldPool(8, 4, d, inv_freq, max_slots=2, max_windows_per_slot=4, max_neurons_per_slot_head=64, is_first_layer=True, device="cpu")
+        m_full._windowed_exp_field_pools = [p_full]  # type: ignore[attr-defined]
+        load_windowed_receipt_into_slot(m_full, 1, full_rec, tp_rank=0, tp_size=1)
+
+        m_tp0, m_tp1 = _DummyModel(), _DummyModel()
+        p_tp0 = MultiSlotWindowedExpFieldPool(4, 2, d, inv_freq, max_slots=2, max_windows_per_slot=4, max_neurons_per_slot_head=64, is_first_layer=True, device="cpu")
+        p_tp1 = MultiSlotWindowedExpFieldPool(4, 2, d, inv_freq, max_slots=2, max_windows_per_slot=4, max_neurons_per_slot_head=64, is_first_layer=True, device="cpu")
+        m_tp0._windowed_exp_field_pools = [p_tp0]  # type: ignore[attr-defined]
+        m_tp1._windowed_exp_field_pools = [p_tp1]  # type: ignore[attr-defined]
+        load_windowed_receipt_into_slot(m_tp0, 1, full_rec, tp_rank=0, tp_size=2)
+        load_windowed_receipt_into_slot(m_tp1, 1, full_rec, tp_rank=1, tp_size=2)
+
+        q = torch.randn(2, 8, d, dtype=torch.bfloat16)
+        o_l = torch.randn(2, 1, 8, d, dtype=torch.bfloat16) * 0.2
+        lse_l = torch.randn(2, 8, 1, dtype=torch.float32)
+        sl = torch.tensor([1, 1], dtype=torch.int64)
+        sc = 1.0 / math.sqrt(float(d))
+
+        set_context(False, context_lens=torch.tensor([12, 20], dtype=torch.int32))
+        try:
+            out_full = p_full.merge_decode_cudagraph_safe(q, o_l, lse_l, sl, sc)
+            out_0 = p_tp0.merge_decode_cudagraph_safe(q[:, :4, :], o_l[:, :, :4, :], lse_l[:, :4, :], sl, sc)
+            out_1 = p_tp1.merge_decode_cudagraph_safe(q[:, 4:, :], o_l[:, :, 4:, :], lse_l[:, 4:, :], sl, sc)
+        finally:
+            reset_context()
+
+        out_cat = torch.cat([out_0, out_1], dim=2)
+        self.assertTrue(torch.allclose(out_full.float(), out_cat.float(), atol=1e-4))
+
+    def test_online_l1_eviction_windowed_archiver_and_llama3_rope(self) -> None:
+        from types import SimpleNamespace
+        from torch import nn
+        from tinyvllm.layers.attention import Attention
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            WindowedExpFieldL1EvictionArchiver,
+            install_windowed_exp_field_pools,
+        )
+
+        torch.manual_seed(505)
+        d = 128
+
+        class _ToyModel(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.attn0 = Attention(num_heads=8, head_dim=d, scale=1.0 / math.sqrt(float(d)), num_kv_heads=2)
+                self.p = nn.Parameter(torch.zeros(1))
+
+        m = _ToyModel()
+        # Simulate Llama-3.1 HF config where top-level `rope_theta` is None and lives inside `rope_scaling`
+        llama_cfg = SimpleNamespace(
+            rope_theta=None,
+            rope_scaling={
+                "rope_type": "llama3",
+                "factor": 8.0,
+                "low_freq_factor": 1.0,
+                "high_freq_factor": 4.0,
+                "original_max_position_embeddings": 8192,
+                "rope_theta": 500000.0,
+            },
+        )
+        pools = install_windowed_exp_field_pools(
+            m, max_slots=1, max_windows_per_slot=4, max_neurons_per_slot_head=64, hf_config=llama_cfg
+        )
+        self.assertEqual(len(pools), 1)
+        self.assertEqual(pools[0].lag_cap, 32768)
+
+        # Build synthetic 6D paged kv_cache: [2, L=1, B=4, bs=64, H_kv=2, D=128]
+        kv_cache = torch.randn(2, 1, 4, 64, 2, d, dtype=torch.bfloat16) * 0.4
+        arch = WindowedExpFieldL1EvictionArchiver(
+            max_l0_slots=1,
+            max_l2_entries=2,
+            min_archive_tokens=64,
+            keep_tail_tokens=8,
+            sink_tokens=4,
+            window_size=60,
+            neurons_per_window_head=16,
+            polish_steps=2,
+            use_omp=True,
+        )
+        # Odd token length `131` inside `@torch.inference_mode()` tests both variable-length `min_w_len != max_w_len`
+        # AND calling Batched Block-OMP + Adam polish from C++17 `generate_fast` (`@torch.inference_mode()`)!
+        pref_a = list(range(10, 10 + 131))
+        with torch.inference_mode():
+            ent_a = arch.archive_victim_from_kv_cache(
+                key="docA",
+                prefix_tokens=pref_a,
+                block_ids=[0, 1, 2],
+                num_tokens=131,
+                kv_cache=kv_cache,
+                model=m,
+                num_q_heads=8,
+            )
+        self.assertIsNotNone(ent_a)
+        self.assertEqual(ent_a.l0_slot_id, 1)
+
+        # Live L1 bypass check
+        q_a = pref_a + [999, 1000]
+        rew_live, sl_live = arch.match_and_promote_if_needed(q_a, model=m, has_live_l1_fn=lambda _p: True)
+        self.assertEqual(sl_live, 0)
+        self.assertEqual(len(rew_live), len(q_a))
+        self.assertEqual(arch.stats["l1_hot_bypasses"], 1)
+
+        # Direct L0 hit check
+        rew_hit, sl_hit = arch.match_and_promote_if_needed(q_a, model=m, has_live_l1_fn=lambda _p: False)
+        self.assertEqual(sl_hit, 1)
+        self.assertEqual(rew_hit, [999, 1000])
+        self.assertEqual(arch.stats["l0_direct_hits"], 1)
+
+        # Archive second entry -> overflows L0=1 into CPU L2 backup, then promotes on demand!
+        pref_b = list(range(500, 500 + 128))
+        ent_b = arch.archive_victim_from_kv_cache(
+            key="docB",
+            prefix_tokens=pref_b,
+            block_ids=[1, 3],
+            num_tokens=128,
+            kv_cache=kv_cache,
+            model=m,
+            num_q_heads=8,
+        )
+        self.assertEqual(ent_b.l0_slot_id, 0)
+        rew_b, sl_b = arch.match_and_promote_if_needed(pref_b + [777], model=m)
+        self.assertEqual(sl_b, 1)
+        self.assertEqual(rew_b, [777])
+        self.assertEqual(arch.stats["l2_to_l0_wakeups"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

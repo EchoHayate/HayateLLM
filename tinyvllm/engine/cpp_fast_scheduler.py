@@ -187,6 +187,7 @@ class CppFastDecodeEngine:
         )
         self.core.bind_sampling_arenas(self.pinned_f32[0], self.pinned_f32[1])
         self.fast_graphs: dict[int, torch.cuda.CUDAGraph] = {}
+        self.fast_graphs_no_lat: dict[int, torch.cuda.CUDAGraph] = {}
         self.fast_sample_graphs: dict[int, torch.cuda.CUDAGraph] = {}
         self.fast_backbone_graphs: dict[int, torch.cuda.CUDAGraph] = {}
         self.fast_num_splits: dict[int, int] = {}
@@ -252,6 +253,7 @@ class CppFastDecodeEngine:
             self.runner.call("recapture_cpp_fast_tp_graphs")
             return
         self.fast_graphs.clear()
+        self.fast_graphs_no_lat.clear()
         self.fast_sample_graphs.clear()
         self.fast_backbone_graphs.clear()
         self.fast_num_splits.clear()
@@ -347,6 +349,29 @@ class CppFastDecodeEngine:
                 h_out_b = self.runner.model(in_ids, pos)
                 self.gpu_hidden_out[:bs].copy_(h_out_b)
             self.fast_backbone_graphs[bs] = g_bb
+
+            # 4) Zero-VRAM-Overhead L1-Only Bypass Graph (`any_lat == False` -> 0 Triton weight-pool launches!)
+            if self.use_latent_dir:
+                set_context(
+                    False,
+                    slot_mapping=slot_m,
+                    context_lens=ctx_l,
+                    block_tables=bt_bs,
+                    flash_attn_num_splits=n_splits,
+                    lora_token_slot_ids=lora_sl,
+                    lora_parent_token_slot_ids=par_sl,
+                    lora_token_max_pos=max_p,
+                    latent_dir_slot_ids=None,
+                    latent_dir_has_active=False,
+                )
+                g_nolat = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(g_nolat, pool):
+                    h_out_nl = self.runner.model(in_ids, pos)
+                    self.gpu_hidden_out[:bs].copy_(h_out_nl)
+                    logits_nl = self.runner.model.compute_logits(self.gpu_hidden_out[:bs])
+                    torch.argmax(logits_nl, dim=-1, out=self.gpu_next_tokens[:bs])
+                self.fast_graphs_no_lat[bs] = g_nolat
+
             torch.cuda.synchronize(self.device)
             reset_context()
 
@@ -880,7 +905,9 @@ class CppFastDecodeEngine:
             else:
                 self._run_decode_eager_fallback(cur, active_bs, graph_bs, all_greedy, any_lat)
             return
-        if all_greedy and graph_bs in self.fast_graphs:
+        if all_greedy and (not any_lat) and graph_bs in self.fast_graphs_no_lat:
+            self.fast_graphs_no_lat[graph_bs].replay()
+        elif all_greedy and graph_bs in self.fast_graphs:
             self.fast_graphs[graph_bs].replay()
         elif (not all_greedy) and (not self.core.batch_needs_special_sampler()) and graph_bs in self.fast_sample_graphs:
             self.gpu_f32.copy_(self.pinned_f32[cur], non_blocking=True)

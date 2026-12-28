@@ -1,0 +1,76 @@
+{
+  "mooncake_toolagent_trace_23608reqs": {
+    "num_requests": 23608,
+    "total_512tok_blocks": 409616,
+    "trajectory_root_1k_stats": {
+      "unique_roots": 6554,
+      "one_shot_k1_pct": 68.4,
+      "multi_turn_k_ge_2_pct": 31.6,
+      "multi_turn_mean_K": 9.23,
+      "multi_turn_median_K": 2,
+      "multi_turn_p90_K": 5,
+      "share_of_all_requests_in_multi_turn_pct": 81.0
+    },
+    "fp8_gpu_only_56gib": {
+      "hits": 140840,
+      "misses": 268776,
+      "hit_rate_pct": 34.38,
+      "prefill_gpu_sec": 16126.6
+    },
+    "pure_weight_naive_seal_every_eviction_k1": {
+      "total_hit_rate_pct": 48.77,
+      "l1_hit_rate_pct": 11.21,
+      "pure_weight_hit_rate_pct": 37.57,
+      "blocks_sealed": 209325,
+      "seal_overhead_gpu_sec": 8100.9,
+      "prefill_miss_gpu_sec": 12590.2,
+      "total_context_gpu_sec": 20691.1
+    },
+    "pure_weight_2hit_filter_seal_only_reused": {
+      "total_hit_rate_pct": 45.6,
+      "l1_hit_rate_pct": 3.73,
+      "pure_weight_hit_rate_pct": 41.87,
+      "blocks_sealed": 39588,
+      "seal_overhead_gpu_sec": 1532.1,
+      "prefill_miss_gpu_sec": 13369.0,
+      "total_context_gpu_sec": 14901.0
+    }
+  },
+  "mooncake_conversation_trace_12031reqs": {
+    "num_requests": 12031,
+    "total_512tok_blocks": 288500,
+    "trajectory_root_1k_stats": {
+      "unique_roots": 7373,
+      "one_shot_k1_pct": 69.4,
+      "multi_turn_k_ge_2_pct": 30.6,
+      "multi_turn_mean_K": 3.06,
+      "multi_turn_median_K": 2,
+      "multi_turn_p90_K": 5,
+      "share_of_all_requests_in_multi_turn_pct": 57.5
+    },
+    "fp8_gpu_only_56gib": {
+      "hits": 14026,
+      "misses": 274474,
+      "hit_rate_pct": 4.86,
+      "prefill_gpu_sec": 16468.4
+    },
+    "pure_weight_naive_seal_every_eviction_k1": {
+      "total_hit_rate_pct": 25.11,
+      "l1_hit_rate_pct": 4.23,
+      "pure_weight_hit_rate_pct": 20.89,
+      "blocks_sealed": 215534,
+      "seal_overhead_gpu_sec": 8341.2,
+      "prefill_miss_gpu_sec": 12962.8,
+      "total_context_gpu_sec": 21303.9
+    },
+    "pure_weight_2hit_filter_seal_only_reused": {
+      "total_hit_rate_pct": 21.09,
+      "l1_hit_rate_pct": 4.21,
+      "pure_weight_hit_rate_pct": 16.88,
+      "blocks_sealed": 44898,
+      "seal_overhead_gpu_sec": 1737.6,
+      "prefill_miss_gpu_sec": 13658.7,
+      "total_context_gpu_sec": 15396.3
+    }
+  }
+}

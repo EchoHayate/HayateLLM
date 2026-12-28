@@ -1,0 +1,316 @@
+{
+  "artifact": "four_pillars_minimal_falsification_study_v1",
+  "date": "2026-12-22",
+  "base_commit_stashed_from": "fecbd67a",
+  "strict_terminology_contract": {
+    "track_1_o1_weight_adapter": "Fixed-size parameter delta <= 30 MB per user, strictly O(1) independent of context length T, 0 prefix KV tokens at inference.",
+    "track_2_ot_subspace_kv": "Cross-layer SVD + INT8 low-rank KV cache whose token directory grows O(T) with context length.",
+    "track_3_global_rvq_codebook_plus_thin_pointers": "Frozen model-level global weight codebook shared across all tenants + per-token O(T) thin discrete pointer IDs."
+  },
+  "pillar_1_zero_backprop_fast_compile": {
+    "experiment": "Pillar 1 Minimal Falsification: Zero-Backprop Closed-Form O(1) LoRA vs Micro-SGD vs Full Backprop Distillation",
+    "task": "Vortex-3 Unseen Symbolic Dispatch Rules (N=36 test, 10 demos, rank=16 strict O(1) LoRA, 0 prefix KV)",
+    "arms": {
+      "0_bare_base_0s": {
+        "compile_seconds": 0.0,
+        "backprop_steps": 0,
+        "hits": "0/36",
+        "accuracy_pct": 0.0
+      },
+      "5_full_kv_prompt_ceiling": {
+        "compile_seconds": 0.0,
+        "backprop_steps": 0,
+        "hits": "34/36",
+        "accuracy_pct": 94.44
+      },
+      "1_spectral_kv_to_lora_0probe_0backprop": {
+        "compile_seconds": 2.014,
+        "backprop_steps": 0,
+        "hits": "0/36",
+        "accuracy_pct": 0.0
+      },
+      "2_closed_form_1pass_ridge_lora_0backprop": {
+        "compile_seconds": 3.856,
+        "backprop_steps": 0,
+        "hits": "1/36",
+        "accuracy_pct": 2.78
+      },
+      "3_closed_form_init_plus_6step_micro_sgd": {
+        "compile_seconds": 5.06,
+        "backprop_steps": 6,
+        "hits": "17/36",
+        "accuracy_pct": 47.22
+      },
+      "4_full_56step_backprop_kl_from_scratch": {
+        "compile_seconds": 10.19,
+        "backprop_steps": 56,
+        "hits": "30/36",
+        "accuracy_pct": 83.33
+      }
+    }
+  },
+  "problem_a_sparse_moe_strict_o1": {
+    "experiment": "Problem A Minimal Falsification: Qwen3-30B-A3B (6,144 Frozen Experts) Strict <= 30 MB O(1) LoRA & Routing-Drift Audit",
+    "num_histories_evaluated": 16,
+    "per_user_adapter_mib": {
+      "bypass": 26.25,
+      "tucker": 25.69,
+      "exp129": 28.69
+    },
+    "routing_drift_diagnostics": {
+      "mean_top8_expert_overlap_teacher_vs_zero_kv_student_pct": 74.2,
+      "mean_top8_expert_drift_pct": 25.8,
+      "exp129_fire_rate_standard_query_pct": 46.56,
+      "exp129_fire_rate_colloquial_paraphrase_pct": 46.66,
+      "exp129_fire_rate_offtopic_anchor_pct": 41.43
+    },
+    "arms": {
+      "0_bare_moe_30b": {
+        "hits": "4/16",
+        "accuracy_pct": 25.0
+      },
+      "1_full_kv_ceiling_moe_30b": {
+        "hits": "13/16",
+        "accuracy_pct": 81.25
+      },
+      "2_cold_shared_swiglu_bypass_std": {
+        "hits": "2/16",
+        "accuracy_pct": 12.5
+      },
+      "2b_cold_shared_swiglu_bypass_colloquial": {
+        "hits": "2/16",
+        "accuracy_pct": 12.5
+      },
+      "3_route_a1_pretrained_expert_tucker_std": {
+        "hits": "4/16",
+        "accuracy_pct": 25.0
+      },
+      "3b_route_a1_tucker_oracle_teacher_routing_std": {
+        "hits": "4/16",
+        "accuracy_pct": 25.0
+      },
+      "3c_route_a1_pretrained_expert_tucker_colloquial": {
+        "hits": "2/16",
+        "accuracy_pct": 12.5
+      },
+      "4_route_a2_129th_memory_expert_kl_gated_std": {
+        "hits": "2/16",
+        "accuracy_pct": 12.5
+      },
+      "4b_route_a2_129th_memory_expert_colloquial": {
+        "hits": "2/16",
+        "accuracy_pct": 12.5
+      }
+    }
+  },
+  "problem_b_multiblock_lora_interference_and_2hop": {
+    "experiment": "Problem B Minimal Falsification: Multi-Block O(1) LoRA Sum Interference vs Ortho-Sum vs Top-1 RAG vs Per-Layer Soft-Routed LoRA",
+    "num_blocks_k": 6,
+    "single_block_mib": 62.44,
+    "all_6_blocks_total_mib": 374.62,
+    "distill_6_blocks_seconds": 81.82,
+    "arms": {
+      "0_bare_base": {
+        "single_hop_hits": "0/48",
+        "single_hop_acc_pct": 0.0,
+        "two_hop_intermediate_hits": "0/24",
+        "two_hop_final_hits": "0/24",
+        "two_hop_acc_pct": 0.0,
+        "eval_wall_seconds": 4.72
+      },
+      "1_full_kv_all_6_modules": {
+        "single_hop_hits": "48/48",
+        "single_hop_acc_pct": 100.0,
+        "two_hop_intermediate_hits": "23/24",
+        "two_hop_final_hits": "23/24",
+        "two_hop_acc_pct": 95.83,
+        "eval_wall_seconds": 10.0
+      },
+      "2_naive_sum_6_loras": {
+        "single_hop_hits": "14/48",
+        "single_hop_acc_pct": 29.17,
+        "two_hop_intermediate_hits": "15/24",
+        "two_hop_final_hits": "0/24",
+        "two_hop_acc_pct": 0.0,
+        "eval_wall_seconds": 2.29
+      },
+      "3_orthogonal_rowspace_sum_6_loras": {
+        "single_hop_hits": "17/48",
+        "single_hop_acc_pct": 35.42,
+        "two_hop_intermediate_hits": "14/24",
+        "two_hop_final_hits": "0/24",
+        "two_hop_acc_pct": 0.0,
+        "eval_wall_seconds": 2.26
+      },
+      "4_prompt_top1_blackbox_router": {
+        "single_hop_hits": "45/48",
+        "single_hop_acc_pct": 93.75,
+        "two_hop_intermediate_hits": "0/24",
+        "two_hop_final_hits": "4/24",
+        "two_hop_acc_pct": 16.67,
+        "eval_wall_seconds": 5.02
+      },
+      "5_per_layer_hidden_soft_routed_lora": {
+        "single_hop_hits": "29/48",
+        "single_hop_acc_pct": 60.42,
+        "two_hop_intermediate_hits": "15/24",
+        "two_hop_final_hits": "1/24",
+        "two_hop_acc_pct": 4.17,
+        "eval_wall_seconds": 8.63
+      },
+      "6_compressed_kv_softmax_pareto_ref": {
+        "single_hop_hits": "30/48",
+        "single_hop_acc_pct": 62.5,
+        "two_hop_intermediate_hits": "4/24",
+        "two_hop_final_hits": "4/24",
+        "two_hop_acc_pct": 16.67,
+        "eval_wall_seconds": 2.67,
+        "compile_seconds": 1.786,
+        "compressed_state_mib": 11.43
+      }
+    }
+  },
+  "problem_c_global_rvq_codebook_collision": {
+    "experiment": "Problem C Minimal Falsification: Frozen Model-Level Global RVQ Codebook vs Fixed PQ Collision & Cross-Layer SVD",
+    "shared_global_codebook_weight_mib": 4.5,
+    "offline_generic_prose_calibration_seconds": 6.2,
+    "unseen_16k_240row_random_12char_keys_n48": {
+      "prefix_tokens": 16384,
+      "num_queries": 48,
+      "arms": {
+        "0_full_bf16_kv_oracle": {
+          "encode_wall_ms": 0.0,
+          "user_pointer_mib": 2304.0,
+          "compression_vs_bf16": 1.0,
+          "kl_bits_per_token": 0.0,
+          "token_identity_pct": 100.0,
+          "exact_hits": "47/48",
+          "accuracy_pct": 97.92
+        },
+        "1_fp8_e4m3_kv": {
+          "encode_wall_ms": 86.81,
+          "user_pointer_mib": 1152.0,
+          "compression_vs_bf16": 2.0,
+          "kl_bits_per_token": 0.0776,
+          "token_identity_pct": 95.78,
+          "exact_hits": "46/48",
+          "accuracy_pct": 95.83
+        },
+        "2_rvq_fixed_1stage_1bit_collision_test": {
+          "encode_wall_ms": 1009.23,
+          "user_pointer_mib": 162.52,
+          "compression_vs_bf16": 14.18,
+          "kl_bits_per_token": 22.9799,
+          "token_identity_pct": 4.5,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "3_rvq_fixed_2stage_2bit": {
+          "encode_wall_ms": 1961.75,
+          "user_pointer_mib": 306.49,
+          "compression_vs_bf16": 7.52,
+          "kl_bits_per_token": 16.1739,
+          "token_identity_pct": 0.0,
+          "exact_hits": "0/48",
+          "accuracy_pct": 0.0
+        },
+        "4_rvq_variable_rate_1to4stage_25pct": {
+          "encode_wall_ms": 3939.12,
+          "user_pointer_mib": 270.5,
+          "compression_vs_bf16": 8.52,
+          "kl_bits_per_token": 12.5068,
+          "token_identity_pct": 2.8,
+          "exact_hits": "1/48",
+          "accuracy_pct": 2.08
+        },
+        "5_rvq_fixed_4stage_4bit": {
+          "encode_wall_ms": 3885.83,
+          "user_pointer_mib": 594.42,
+          "compression_vs_bf16": 3.88,
+          "kl_bits_per_token": 1.6228,
+          "token_identity_pct": 80.77,
+          "exact_hits": "42/48",
+          "accuracy_pct": 87.5
+        },
+        "6_cross_layer_svd_g4_seg2048_r384_ref": {
+          "encode_wall_ms": 6117.61,
+          "user_pointer_mib": 326.65,
+          "compression_vs_bf16": 7.05,
+          "kl_bits_per_token": 0.1243,
+          "token_identity_pct": 95.78,
+          "exact_hits": "46/48",
+          "accuracy_pct": 95.83
+        }
+      }
+    },
+    "unseen_16k_40drug_clinical_manual_n40": {
+      "prefix_tokens": 23296,
+      "num_queries": 40,
+      "arms": {
+        "0_full_bf16_kv_oracle": {
+          "encode_wall_ms": 0.0,
+          "user_pointer_mib": 3276.0,
+          "compression_vs_bf16": 1.0,
+          "kl_bits_per_token": 0.0,
+          "token_identity_pct": 100.0,
+          "exact_hits": "34/40",
+          "accuracy_pct": 85.0
+        },
+        "1_fp8_e4m3_kv": {
+          "encode_wall_ms": 130.75,
+          "user_pointer_mib": 1638.0,
+          "compression_vs_bf16": 2.0,
+          "kl_bits_per_token": 0.0185,
+          "token_identity_pct": 99.0,
+          "exact_hits": "33/40",
+          "accuracy_pct": 82.5
+        },
+        "2_rvq_fixed_1stage_1bit_collision_test": {
+          "encode_wall_ms": 1450.82,
+          "user_pointer_mib": 230.87,
+          "compression_vs_bf16": 14.19,
+          "kl_bits_per_token": 8.4285,
+          "token_identity_pct": 47.37,
+          "exact_hits": "0/40",
+          "accuracy_pct": 0.0
+        },
+        "3_rvq_fixed_2stage_2bit": {
+          "encode_wall_ms": 2821.17,
+          "user_pointer_mib": 435.58,
+          "compression_vs_bf16": 7.52,
+          "kl_bits_per_token": 7.5978,
+          "token_identity_pct": 13.81,
+          "exact_hits": "1/40",
+          "accuracy_pct": 2.5
+        },
+        "4_rvq_variable_rate_1to4stage_25pct": {
+          "encode_wall_ms": 5654.31,
+          "user_pointer_mib": 384.41,
+          "compression_vs_bf16": 8.52,
+          "kl_bits_per_token": 3.5268,
+          "token_identity_pct": 70.56,
+          "exact_hits": "19/40",
+          "accuracy_pct": 47.5
+        },
+        "5_rvq_fixed_4stage_4bit": {
+          "encode_wall_ms": 5572.55,
+          "user_pointer_mib": 845.01,
+          "compression_vs_bf16": 3.88,
+          "kl_bits_per_token": 1.1412,
+          "token_identity_pct": 90.59,
+          "exact_hits": "34/40",
+          "accuracy_pct": 85.0
+        },
+        "6_cross_layer_svd_g4_seg2048_r384_ref": {
+          "encode_wall_ms": 9197.77,
+          "user_pointer_mib": 481.22,
+          "compression_vs_bf16": 6.81,
+          "kl_bits_per_token": 0.4903,
+          "token_identity_pct": 93.03,
+          "exact_hits": "34/40",
+          "accuracy_pct": 85.0
+        }
+      }
+    }
+  }
+}

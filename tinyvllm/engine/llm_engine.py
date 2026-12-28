@@ -4163,6 +4163,50 @@ class LLMEngine:
             self._recapture_cudagraph_on_rank_growth()
         return res
 
+    def register_promoted_windowed_exp_field(
+        self,
+        slot_id: int,
+        receipt,
+        *,
+        long_prefix_ids=None,
+        short_prefix_ids=(),
+        name: str = "",
+    ) -> dict:
+        from tinyvllm.lora.triton_windowed_exp_field import load_windowed_receipt_into_slot
+
+        if self.model_runner.config.tensor_parallel_size == 1:
+            res = load_windowed_receipt_into_slot(self.model_runner.model, int(slot_id), receipt)
+        else:
+            import os
+            import tempfile
+            import torch as _torch
+
+            shm_dir = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+            fd, tmp_pt = tempfile.mkstemp(prefix="hayate_tp_win_", suffix=".pt", dir=shm_dir)
+            os.close(fd)
+            try:
+                _torch.save(receipt, tmp_pt)
+                res = self.model_runner.call("load_windowed_slot_from_file", int(slot_id), tmp_pt)
+            finally:
+                try:
+                    os.unlink(tmp_pt)
+                except OSError:
+                    pass
+        if long_prefix_ids is not None:
+            self.latent_dir_registry.register_promoted_prefix(
+                int(slot_id),
+                long_prefix_ids,
+                short_prefix_ids,
+                name=name,
+            )
+            if getattr(self, "cpp_fast_engine", None) is not None:
+                self.cpp_fast_engine.core.register_latent_prefix(
+                    int(slot_id),
+                    [int(t) for t in long_prefix_ids],
+                    [int(t) for t in short_prefix_ids],
+                )
+        return res
+
     def clear_promoted_latent_index_weights(self, slot_id: int) -> None:
         self.latent_dir_registry.unregister_slot(int(slot_id))
         bm = getattr(getattr(self, "scheduler", None), "block_manager", None)
@@ -4310,6 +4354,51 @@ class LLMEngine:
                 True,
                 int(min_archive_tokens),
                 int(keep_tail_tokens),
+            )
+        return archiver
+
+    def enable_l1_eviction_windowed_exp_field_archiver(
+        self,
+        *,
+        max_l2_entries: int | None = None,
+        min_archive_tokens: int = 4096,
+        keep_tail_tokens: int = 48,
+        sink_tokens: int = 4,
+        window_size: int = 2000,
+        neurons_per_window_head: int = 384,
+        polish_steps: int = 6,
+        use_omp: bool = True,
+        min_reuse_hits: int = 1,
+        high_watermark_ratio: float = 0.65,
+    ):
+        from tinyvllm.lora.triton_windowed_exp_field import WindowedExpFieldL1EvictionArchiver
+
+        max_slots = int(getattr(self.model_runner.config, "latent_dir_max_slots", 0))
+        if max_slots <= 0 or not bool(getattr(self.model_runner.config, "windowed_exp_field_mode", False)):
+            raise ValueError(
+                "enable_l1_eviction_windowed_exp_field_archiver requires latent_dir_max_slots > 0 and windowed_exp_field_mode=True"
+            )
+        l2_cap = int(max_l2_entries) if max_l2_entries is not None else max_slots
+        archiver = WindowedExpFieldL1EvictionArchiver(
+            max_l0_slots=max_slots,
+            max_l2_entries=l2_cap,
+            min_archive_tokens=min_archive_tokens,
+            keep_tail_tokens=keep_tail_tokens,
+            sink_tokens=sink_tokens,
+            window_size=window_size,
+            neurons_per_window_head=neurons_per_window_head,
+            polish_steps=polish_steps,
+            use_omp=use_omp,
+            min_reuse_hits=min_reuse_hits,
+            high_watermark_ratio=high_watermark_ratio,
+        )
+        self.l1_eviction_archiver = archiver
+        if getattr(self, "cpp_fast_engine", None) is not None:
+            self.cpp_fast_engine.core.set_auto_archive_policy(
+                True,
+                int(min_archive_tokens),
+                int(keep_tail_tokens),
+                int(min_reuse_hits),
             )
         return archiver
 

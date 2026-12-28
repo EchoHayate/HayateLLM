@@ -1,0 +1,94 @@
+{
+  "triton_rvq3_kernel_verification": {
+    "cosine_similarity_vs_exact_decompressed_ref": 1.0,
+    "max_abs_error": 0.000122
+  },
+  "single_request_latency_16k_context": {
+    "0_bare_short_prompt_floor": {
+      "context_tokens": 0,
+      "ttft_ms": 45.31,
+      "b1_tpot_ms_per_token": 34.71,
+      "context_vram_mib_per_subagent": 0.0
+    },
+    "1_full_bf16_kv_16k": {
+      "context_tokens": 16384,
+      "ttft_ms_cold": 1743.58,
+      "ttft_ms_cached_hit": 45.31,
+      "b1_tpot_ms_per_token": 34.94,
+      "context_vram_mib_per_subagent": 2304.0
+    },
+    "2a_route1_pure_weight_linear_M_merged": {
+      "context_tokens": 0,
+      "shared_tenant_weight_mib": 130.5,
+      "ttft_ms": 38.75,
+      "b1_tpot_ms_per_token": 34.09,
+      "context_vram_mib_per_subagent": 0.0
+    },
+    "2b_route1_sparse_shelf_XL_unfused_pytorch": {
+      "context_tokens": 0,
+      "shared_tenant_weight_mib": 310.56,
+      "ttft_ms": 52.34,
+      "b1_tpot_ms_per_token": 47.35,
+      "context_vram_mib_per_subagent": 0.0
+    },
+    "2c_route1_sparse_shelf_XL_triton_fused": {
+      "context_tokens": 0,
+      "shared_tenant_weight_mib": 310.56,
+      "ttft_ms": 49.75,
+      "b1_tpot_ms_per_token": 44.62,
+      "context_vram_mib_per_subagent": 0.0
+    },
+    "3_route2_tenant_rvq3_triton_zero_decomp_16k": {
+      "context_tokens": 16384,
+      "shared_tenant_weight_mib": 3.38,
+      "ttft_ms_cached_hit": 45.31,
+      "b1_tpot_ms_per_token": 78.09,
+      "rvq3_36layer_triton_attn_ms": 43.38,
+      "context_vram_mib_per_subagent": 491.0
+    }
+  },
+  "full_80gb_card_64_subagents_1m_tokens_showdown": {
+    "workload": "64 Concurrent Subagents x 16,384 Context Tokens (= 1.05M Context Tokens) x 64 Output Tokens on Single 80GB A100",
+    "1_full_bf16_kv": {
+      "resident_subagents_on_80gb": "26/64",
+      "evicted_recomputed_subagents": 38,
+      "total_context_vram_needed_mib": 147456.0,
+      "wall_seconds": 103.65,
+      "output_tok_per_s": 39.5
+    },
+    "2_fp8_e4m3_kv": {
+      "resident_subagents_on_80gb": "53/64",
+      "evicted_recomputed_subagents": 11,
+      "total_context_vram_needed_mib": 73728.0,
+      "wall_seconds": 37.88,
+      "output_tok_per_s": 108.1
+    },
+    "3_route2_tenant_rvq3_plus_int4_triton": {
+      "resident_subagents_on_80gb": "64/64 (100% Resident)",
+      "evicted_recomputed_subagents": 0,
+      "total_context_vram_needed_mib": 31427.4,
+      "wall_seconds": 146.25,
+      "output_tok_per_s": 28.0,
+      "speedup_vs_bf16_kv": 0.71,
+      "speedup_vs_fp8_kv": 0.26
+    },
+    "4a_route1_pure_weight_linear_M": {
+      "resident_subagents_on_80gb": "64/64 (0 Prefix KV)",
+      "evicted_recomputed_subagents": 0,
+      "total_context_vram_needed_mib": 130.5,
+      "wall_seconds": 4.92,
+      "output_tok_per_s": 832.0,
+      "speedup_vs_bf16_kv": 21.05,
+      "speedup_vs_fp8_kv": 7.69
+    },
+    "4b_route1_pure_weight_sparse_XL_triton": {
+      "resident_subagents_on_80gb": "64/64 (0 Prefix KV)",
+      "evicted_recomputed_subagents": 0,
+      "total_context_vram_needed_mib": 310.6,
+      "wall_seconds": 6.02,
+      "output_tok_per_s": 679.9,
+      "speedup_vs_bf16_kv": 17.21,
+      "speedup_vs_fp8_kv": 6.29
+    }
+  }
+}

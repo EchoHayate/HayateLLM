@@ -1,0 +1,183 @@
+{
+  "methodology": {
+    "definition": "Time-windowed end-to-end average throughput = completed_output_tokens / window_seconds from t=0 COLD START (100% of training seconds + 100% of cold prefills charged inside the clock).",
+    "fairness_guards": [
+      "KV baselines get full Automatic Prefix Caching (APC) deduplication;",
+      "Ragged arrivals B in {4, 8, 12, 16} (median B=10, NOT idealized B=32) and variable output lengths U(32, 128);",
+      "Median step latency across A100 runs;",
+      "Weight arms pay an extra 35% * 24-token 2-hop relay overhead with 0 credit toward output tok/s."
+    ],
+    "measured_a100_median_step_ms": {
+      "merged_linear_m_short_ctx": {
+        "4": [
+          42.85,
+          35.79
+        ],
+        "8": [
+          57.42,
+          36.3
+        ],
+        "12": [
+          78.59,
+          35.46
+        ],
+        "16": [
+          106.88,
+          35.78
+        ]
+      },
+      "unmerged_8tenant_linear_m_short_ctx": {
+        "4": [
+          76.34,
+          69.84
+        ],
+        "8": [
+          77.49,
+          67.72
+        ],
+        "12": [
+          95.4,
+          66.28
+        ],
+        "16": [
+          127.2,
+          66.19
+        ]
+      },
+      "sparse_xl_triton_short_ctx": {
+        "4": [
+          52.64,
+          46.21
+        ],
+        "8": [
+          60.65,
+          45.23
+        ],
+        "12": [
+          82.94,
+          45.05
+        ],
+        "16": [
+          112.8,
+          44.57
+        ]
+      },
+      "cold_16k_prefill_ms": 1748.58,
+      "bf16_16k_b1_decode_median_ms": 35.04,
+      "bf16_16k_b4_decode_median_ms": 37.65
+    }
+  },
+  "case_1A_single_shared_16k_doc_with_APC_tok_per_s": {
+    "1_full_bf16_kv_with_APC": {
+      "60s": 186.5,
+      "180s": 172.8,
+      "300s": 169.3,
+      "600s": 177.7,
+      "1800s": 181.6
+    },
+    "2_fp8_e4m3_kv_with_APC": {
+      "60s": 186.5,
+      "180s": 172.8,
+      "300s": 169.3,
+      "600s": 177.7,
+      "1800s": 181.6
+    },
+    "3_pure_weight_linear_M_merged_incl_46s_train": {
+      "60s": 52.8,
+      "180s": 138.3,
+      "300s": 155.6,
+      "600s": 156.0,
+      "1800s": 172.1
+    },
+    "4_pure_weight_sparse_XL_triton_incl_66s_train": {
+      "60s": 0.0,
+      "180s": 85.2,
+      "300s": 115.5,
+      "600s": 119.6,
+      "1800s": 134.1
+    }
+  },
+  "case_1B_one_enterprise_tenant_64_subagents_distinct_16k_views_consolidated_tok_per_s": {
+    "1_full_bf16_kv_with_APC": {
+      "60s": 29.6,
+      "180s": 35.6,
+      "300s": 36.4,
+      "600s": 38.2,
+      "1800s": 36.7
+    },
+    "2_fp8_e4m3_kv_with_APC": {
+      "60s": 35.9,
+      "180s": 56.0,
+      "300s": 68.8,
+      "600s": 74.4,
+      "1800s": 82.1
+    },
+    "3_pure_weight_linear_M_merged_incl_93s_train": {
+      "60s": 0.0,
+      "180s": 83.9,
+      "300s": 126.9,
+      "600s": 144.7,
+      "1800s": 167.8
+    },
+    "4_pure_weight_sparse_XL_triton_incl_133s_train": {
+      "60s": 0.0,
+      "180s": 40.9,
+      "300s": 82.4,
+      "600s": 106.8,
+      "1800s": 128.2
+    }
+  },
+  "case_2_eight_distinct_tenants_unmerged_32_prefixes_tok_per_s": {
+    "1_full_bf16_kv_with_APC": {
+      "60s": 34.8,
+      "180s": 48.0,
+      "300s": 49.7,
+      "600s": 51.1,
+      "1800s": 54.1
+    },
+    "2_fp8_e4m3_kv_with_APC": {
+      "60s": 45.5,
+      "180s": 88.8,
+      "300s": 103.5,
+      "600s": 115.0,
+      "1800s": 125.2
+    },
+    "3_pure_weight_linear_M_unmerged_incl_372s_train": {
+      "60s": 0.0,
+      "180s": 0.0,
+      "300s": 0.0,
+      "600s": 37.1,
+      "1800s": 73.4
+    },
+    "4_pure_weight_sparse_XL_incl_531s_train": {
+      "60s": 0.0,
+      "180s": 0.0,
+      "300s": 0.0,
+      "600s": 16.3,
+      "1800s": 97.7
+    }
+  },
+  "case_3_sixtyfour_ephemeral_chats_each_trained_separately_loss_case_tok_per_s": {
+    "1_full_bf16_kv_with_APC": {
+      "60s": 29.6,
+      "180s": 35.6,
+      "300s": 36.4,
+      "600s": 38.2,
+      "1800s": 36.7
+    },
+    "2_fp8_e4m3_kv_with_APC": {
+      "60s": 35.9,
+      "180s": 56.0,
+      "300s": 68.8,
+      "600s": 74.4,
+      "1800s": 82.1
+    },
+    "3_pure_weight_linear_M_unmerged_incl_2974s_train": {
+      "60s": 0.0,
+      "180s": 0.0,
+      "300s": 0.0,
+      "600s": 0.0,
+      "1800s": 0.0
+    }
+  }
+}

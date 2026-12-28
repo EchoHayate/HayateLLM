@@ -1,0 +1,74 @@
+{
+  "benchmark": "HayateLLM Pure-Weight Windowed v0.4 (Zero SVD, Zero Per-Token KV Directory) vs Locked vLLM 0.35.0 & SGLang 1.0.1",
+  "single_model_full_80gb_saturation_qwen3_8b_32k": {
+    "engine": "HayateLLM Pure-Weight Windowed v0.4 (Zero SVD, Zero Token Directory, 4-Req Cohort BF16 TensorCore Split-K, 128 Resident 32K Slots, 0GB Host DRAM)",
+    "zero_svd": true,
+    "zero_per_token_kv_directory": true,
+    "per_32k_slot_pure_weight_mib": 296.44,
+    "engine_init_seconds": 49.34,
+    "nvidia_smi_used_mib": 70265,
+    "tenants_16_reqs_128": {
+      "interleaved_seconds": 5.97,
+      "interleaved_tok_per_s": 2743.4,
+      "grouped_seconds": 5.96,
+      "grouped_tok_per_s": 2747.0
+    },
+    "tenants_48_reqs_128": {
+      "interleaved_seconds": 6.99,
+      "interleaved_tok_per_s": 2344.8,
+      "grouped_seconds": 7.39,
+      "grouped_tok_per_s": 2217.0
+    },
+    "tenants_128_distinct_reqs_128": {
+      "seconds": 11.15,
+      "tok_per_s": 1470.0
+    },
+    "latency_32k": {
+      "b1_resident": {
+        "ttft_ms": 73.94,
+        "tpot_ms": 13.67,
+        "e2e_128tok_ms": 1809.9,
+        "tok_per_s": 70.7
+      },
+      "b32_16tenants": {
+        "batch_ttft_ms": 452.9,
+        "step_tpot_ms": 22.93,
+        "throughput_tok_per_s": 1217.4
+      },
+      "b32_48tenants": {
+        "batch_ttft_ms": 454.8,
+        "step_tpot_ms": 30.68,
+        "throughput_tok_per_s": 941.3
+      }
+    },
+    "short_1k_128tenants_256reqs_64out": {
+      "seconds": 24.18,
+      "tok_per_s": 677.7
+    }
+  },
+  "same_card_3model_colocation_2xqwen3_1xllama31_8b": {
+    "engine": "HayateLLM Pure-Weight Windowed v0.4 (3x 8B Co-Located on 1x 80GB A100, 48x 32K Tenants, 0GB Host DRAM)",
+    "nvidia_smi_peak_used_mib": 70382,
+    "per_instance_seconds": {
+      "Llama-3.1-8B-Instance-C": 10.32,
+      "Qwen3-8B-Instance-A": 10.87,
+      "Qwen3-8B-Instance-B": 10.87
+    },
+    "simultaneous_wall_seconds": 10.91,
+    "aggregate_card_tok_per_s": 1126.1
+  },
+  "cold_start_amortization_32_unseen_32k_tenants": {
+    "slots_compiled": 32,
+    "k1_lazy_l1_no_compile_seconds": 148.24,
+    "pure_weight_seal_32tenants_seconds": 77.58,
+    "per_tenant_seal_seconds": 2.42,
+    "reuse_wave_32reqs_seconds": 4.37,
+    "cumulative_including_100pct_compile_seconds": {
+      "K=1": 225.82,
+      "K=2": 231.89,
+      "K=3": 236.25,
+      "K=4": 240.61,
+      "K=8": 258.08
+    }
+  }
+}

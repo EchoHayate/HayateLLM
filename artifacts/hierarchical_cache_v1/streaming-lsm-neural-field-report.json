@@ -1,0 +1,451 @@
+{
+  "round1_fast_blind_streaming_1p25s_per_round": {
+    "study": "Streaming LSM Pure-Weight KV Field: <1s Incremental Append + Raw-Text-Free L1->L2 Weight Compaction + Live State Overrides + +2048 Long-Horizon Test",
+    "num_streaming_rounds": 8,
+    "total_streamed_tokens": 4620,
+    "avg_tokens_per_round": 577.5,
+    "raw_full_bf16_kv_mib": 649.69,
+    "zero_padding_waste": true,
+    "zero_old_text_retained_after_each_round": true,
+    "zero_runtime_prefix_kv_tokens": true,
+    "arms": {
+      "0_bare_base_no_stream": {
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "0/16",
+          "acc_pct": 0.0
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "0/20",
+          "acc_pct": 0.0
+        },
+        "5_plus_2048_long_horizon_drift_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "eval_wall_seconds": 14.02
+      },
+      "1_full_bf16_kv_monolithic_recompute": {
+        "true_packed_vram_mib": 649.69,
+        "compression_vs_bf16": 1.0,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "8/24",
+          "acc_pct": 33.33
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "20/24",
+          "acc_pct": 83.33
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "8/20",
+          "acc_pct": 40.0
+        },
+        "5_plus_2048_long_horizon_drift_n24": {
+          "hits": "8/24",
+          "acc_pct": 33.33
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "eval_wall_seconds": 66.66
+      },
+      "2_streaming_l1_incremental_append_8rounds": {
+        "per_round_append_ms": [
+          1101.8,
+          1058.4,
+          1132.6,
+          1220.3,
+          1275.1,
+          1315.5,
+          1318.2,
+          1364.1
+        ],
+        "median_single_round_append_ms": 1247.7,
+        "true_packed_vram_mib_zero_padding": 133.22,
+        "compression_vs_bf16": 4.88,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "15/16",
+          "acc_pct": 93.75
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "16/24",
+          "acc_pct": 66.67
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "16/20",
+          "acc_pct": 80.0
+        },
+        "5_plus_2048_long_horizon_drift_n24": {
+          "hits": "5/24",
+          "acc_pct": 20.83
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "eval_wall_seconds": 204.19
+      },
+      "3_streaming_lsm_l1_to_l2_weight_compacted": {
+        "l1_to_l2_pure_weight_merge_ms": 16141.2,
+        "true_packed_vram_mib_zero_padding": 123.22,
+        "compression_vs_bf16": 5.27,
+        "incompressible_heads_protected_by_self_key_fuse": 451,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "17/24",
+          "acc_pct": 70.83
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "16/20",
+          "acc_pct": 80.0
+        },
+        "5_plus_2048_long_horizon_drift_n24": {
+          "hits": "5/24",
+          "acc_pct": 20.83
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "eval_wall_seconds": 88.76
+      }
+    }
+  },
+  "round2_on_policy_echo_and_rerope_zero_distance_decay": {
+    "study": "Streaming LSM Pure-Weight KV Field: <1s Incremental Append + Raw-Text-Free L1->L2 Weight Compaction + Live State Overrides + +2048 Long-Horizon Test",
+    "num_streaming_rounds": 8,
+    "total_streamed_tokens": 4620,
+    "avg_tokens_per_round": 577.5,
+    "raw_full_bf16_kv_mib": 649.69,
+    "zero_padding_waste": true,
+    "zero_old_text_retained_after_each_round": true,
+    "zero_runtime_prefix_kv_tokens": true,
+    "arms": {
+      "0_bare_base_no_stream": {
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "0/16",
+          "acc_pct": 0.0
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "0/20",
+          "acc_pct": 0.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "eval_wall_seconds": 17.11
+      },
+      "1_full_bf16_kv_monolithic_recompute": {
+        "true_packed_vram_mib": 649.69,
+        "compression_vs_bf16": 1.0,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "19/24",
+          "acc_pct": 79.17
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "20/24",
+          "acc_pct": 83.33
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "8/20",
+          "acc_pct": 40.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "18/24",
+          "acc_pct": 75.0
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "8/24",
+          "acc_pct": 33.33
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "eval_wall_seconds": 79.96
+      },
+      "2_streaming_l1_incremental_append_8rounds": {
+        "per_round_append_ms": [
+          3738.9,
+          3715.0,
+          3804.7,
+          4065.6,
+          4127.8,
+          4272.9,
+          4333.4,
+          4432.7
+        ],
+        "median_single_round_append_ms": 4096.7,
+        "true_packed_vram_mib_zero_padding": 169.63,
+        "compression_vs_bf16": 3.83,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "14/24",
+          "acc_pct": 58.33
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "20/20",
+          "acc_pct": 100.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "14/24",
+          "acc_pct": 58.33
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "eval_wall_seconds": 251.27
+      },
+      "3_streaming_lsm_l1_to_l2_weight_compacted": {
+        "l1_to_l2_pure_weight_merge_ms": 17271.0,
+        "true_packed_vram_mib_zero_padding": 156.44,
+        "compression_vs_bf16": 4.15,
+        "incompressible_heads_protected_by_self_key_fuse": 450,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "19/24",
+          "acc_pct": 79.17
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "19/20",
+          "acc_pct": 95.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "16/24",
+          "acc_pct": 66.67
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "eval_wall_seconds": 112.49
+      }
+    }
+  },
+  "round3_strict_partition_nnls_and_channel_int8_pareto_wall": {
+    "study": "Streaming LSM Pure-Weight KV Field: <1s Incremental Append + Raw-Text-Free L1->L2 Weight Compaction + Live State Overrides + +2048 Long-Horizon Test",
+    "num_streaming_rounds": 8,
+    "total_streamed_tokens": 4620,
+    "avg_tokens_per_round": 577.5,
+    "raw_full_bf16_kv_mib": 649.69,
+    "zero_padding_waste": true,
+    "zero_old_text_retained_after_each_round": true,
+    "zero_runtime_prefix_kv_tokens": true,
+    "arms": {
+      "0_bare_base_no_stream": {
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "0/16",
+          "acc_pct": 0.0
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "0/20",
+          "acc_pct": 0.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "0/24",
+          "acc_pct": 0.0
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "eval_wall_seconds": 16.68
+      },
+      "1_full_bf16_kv_monolithic_recompute": {
+        "true_packed_vram_mib": 649.69,
+        "compression_vs_bf16": 1.0,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "19/24",
+          "acc_pct": 79.17
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "20/24",
+          "acc_pct": 83.33
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "8/20",
+          "acc_pct": 40.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "18/24",
+          "acc_pct": 75.0
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "8/24",
+          "acc_pct": 33.33
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "16/16",
+          "acc_pct": 100.0
+        },
+        "eval_wall_seconds": 80.02
+      },
+      "2_streaming_l1_incremental_append_8rounds": {
+        "per_round_append_ms": [
+          4592.1,
+          4666.3,
+          4830.4,
+          5175.2,
+          5294.0,
+          5442.8,
+          5402.4,
+          5583.6
+        ],
+        "median_single_round_append_ms": 5234.6,
+        "true_packed_vram_mib_zero_padding": 252.4,
+        "compression_vs_bf16": 2.57,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "17/24",
+          "acc_pct": 70.83
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "13/16",
+          "acc_pct": 81.25
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "20/24",
+          "acc_pct": 83.33
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "20/20",
+          "acc_pct": 100.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "17/24",
+          "acc_pct": 70.83
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "eval_wall_seconds": 325.98
+      },
+      "3_streaming_lsm_l1_to_l2_weight_compacted": {
+        "l1_to_l2_pure_weight_merge_ms": 27796.9,
+        "true_packed_vram_mib_zero_padding": 241.82,
+        "compression_vs_bf16": 2.69,
+        "incompressible_heads_protected_by_self_key_fuse": 504,
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "14/24",
+          "acc_pct": 58.33
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "13/16",
+          "acc_pct": 81.25
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "20/24",
+          "acc_pct": 83.33
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "20/20",
+          "acc_pct": 100.0
+        },
+        "5a_plus_2048_long_horizon_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "5b_plus_16384_extreme_horizon_n24": {
+          "hits": "15/24",
+          "acc_pct": 62.5
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "eval_wall_seconds": 145.96
+      }
+    }
+  }
+}
