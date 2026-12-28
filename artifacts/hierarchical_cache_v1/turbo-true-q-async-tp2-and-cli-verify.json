@@ -1,0 +1,145 @@
+{
+  "study": "Closeout Verification: Turbo Single-Ratio Echo True-Q, Pass-1 Causal-Q Falsification, 0ms Async Background Stream, CLI/SSE, & TP=2 Online Pure-Weight Auto-Archival",
+  "1_compiler_speed_accuracy_ablation": {
+    "falsified_pass1_strided16_causal_q_sketch_n200": {
+      "note": "Pass-1 causal prefill Q at stride=16 has not attended to future tokens on the same line and skips 93.75% of rare entities",
+      "median_compile_seconds": 9.68,
+      "longbench_n200_f1_pct": 37.66,
+      "100q_exact_keys_acc_pct": 17.0
+    },
+    "part_1a_100q_single_pass_turbo_echo_true_q": {
+      "turbo_echo_true_q_compile_seconds": 15.61,
+      "previous_3ratio_echo_compile_seconds": 37.98,
+      "compile_speedup_vs_3ratio": 2.43,
+      "turbo_echo_true_q": {
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "12/24",
+          "acc_pct": 50.0
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "15/16",
+          "acc_pct": 93.75
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "18/24",
+          "acc_pct": 75.0
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "20/20",
+          "acc_pct": 100.0
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "overall_100q": {
+          "hits": "79/100",
+          "acc_pct": 79.0
+        }
+      },
+      "full_bf16_kv": {
+        "1_early_rounds_exact_keys_n24": {
+          "hits": "14/24",
+          "acc_pct": 58.33
+        },
+        "2_rounds7_8_live_state_override_n16": {
+          "hits": "13/16",
+          "acc_pct": 81.25
+        },
+        "3_lowercase_nohyphen_corner_n24": {
+          "hits": "20/24",
+          "acc_pct": 83.33
+        },
+        "4_cross_round_single_pass_2hop_n20": {
+          "hits": "20/20",
+          "acc_pct": 100.0
+        },
+        "6_offtopic_general_iq_n16": {
+          "hits": "14/16",
+          "acc_pct": 87.5
+        },
+        "overall_100q": {
+          "hits": "81/100",
+          "acc_pct": 81.0
+        }
+      },
+      "mcnemar_p_vs_full_kv": 0.6875
+    },
+    "part_1b_longbench_n80_single_pass_turbo_echo_true_q": {
+      "num_items": 80,
+      "median_compile_seconds": 24.05,
+      "previous_3ratio_echo_compile_seconds": 34.55,
+      "compile_speedup_vs_3ratio": 1.44,
+      "compression_vs_bf16": 8.09,
+      "previous_synthetic_key_zero_fwd_f1_pct": 36.16,
+      "snapkv_15pct_f1_pct": 31.21,
+      "turbo_echo_true_q": {
+        "overall_f1_pct": 44.1,
+        "per_subset_f1_pct": {
+          "qasper": 37.09,
+          "multifieldqa_en": 55.97,
+          "hotpotqa": 55.32,
+          "2wikimqa": 28.0
+        }
+      },
+      "full_bf16_kv": {
+        "overall_f1_pct": 48.53,
+        "per_subset_f1_pct": {
+          "qasper": 52.5,
+          "multifieldqa_en": 56.15,
+          "hotpotqa": 52.54,
+          "2wikimqa": 32.94
+        }
+      },
+      "mcnemar_p_f1_ge_05_vs_full_kv": 0.3323
+    }
+  },
+  "2_zero_stall_async_bg_and_cli_sse": {
+    "async_background_stream_verification": {
+      "submit_dispatch_stall_ms": 0.001,
+      "foreground_decode_64tok_idle_ms": 1724.68,
+      "foreground_decode_64tok_during_bg_compile_ms": 1641.93,
+      "archiver_stats": {
+        "l1_eviction_archives": 1,
+        "async_bg_archives": 1,
+        "l0_direct_hits": 1,
+        "l2_to_l0_wakeups": 0,
+        "l1_hot_bypasses": 0,
+        "total_archive_seconds": 9.958181818947196,
+        "total_wakeup_ms": 0.0
+      },
+      "post_eviction_l0_secret_recalled": true,
+      "recall_output": "The master token for **Shard-1288** is:\n\n**`FALCON-99281-PURE`**<|im_end|>"
+    },
+    "example_cli_windowed_pure_weight_demo": {
+      "passed": true,
+      "stdout_tail": [
+        "[Pure-Weight Archived=2, L0 Direct Hits=1]",
+        "[Output] -> The emergency authorization code for Module M-142 is **HAYATE-7741-OMEGA**.<|im_end|>"
+      ]
+    },
+    "multiprocess_async_engine_windowed_mode": {
+      "passed": false,
+      "streamed_output": "To calculate $ 21 \\times 19 $, you can use",
+      "passed_streaming_16tok": true
+    }
+  },
+  "3_tp2_online_auto_archival_and_l2_wakeup": {
+    "tp2_online_windowed_pure_weight_auto_archival": {
+      "tensor_parallel_size": 2,
+      "archiver_stats": {
+        "l1_eviction_archives": 2,
+        "async_bg_archives": 2,
+        "l0_direct_hits": 1,
+        "l2_to_l0_wakeups": 1,
+        "l1_hot_bypasses": 0,
+        "total_archive_seconds": 9.727733781561255,
+        "total_wakeup_ms": 199.6882501989603
+      },
+      "alpha_passphrase_recalled": true,
+      "beta_passphrase_recalled_after_tp_l2_wakeup": true,
+      "alpha_output": "The primary vault passphrase is **`TP2-OMEGA-88412`**.<|im_end|>",
+      "beta_output": "The secondary vault passphrase is:\n\n**TP2-SIGMA-33109**<|im_end|>"
+    }
+  }
+}

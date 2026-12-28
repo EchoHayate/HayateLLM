@@ -97,6 +97,10 @@ class QWen3Attention(nn.Module):
             q = q_by_head.view(q.shape)         #q变回原来的 q = [16384, 16 * 128]
             k = k_by_head.view(k.shape)
 
+        wp = self.attn.latent_weight_pool
+        if wp is not None and getattr(wp, "_paged_q_sketch", None) is not None:
+            wp.record_prefill_pre_rope_q(q)
+
         q, k = self.rotary_emb(positions, q, k)
 
         o = self.attn(q, k, v)

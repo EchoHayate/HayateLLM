@@ -4719,6 +4719,43 @@ class ModelRunner:
         )
         return True
 
+    def init_tp_local_windowed_l1_archiver(
+        self,
+        max_l0_slots: int,
+        max_l2_entries: int,
+        min_archive_tokens: int,
+        keep_tail_tokens: int,
+        sink_tokens: int,
+        window_size: int,
+        neurons_per_window_head: int,
+        polish_steps: int,
+        use_omp: bool,
+        adaptive_head_ratios: bool,
+        async_background: bool,
+        min_reuse_hits: int,
+        high_watermark_ratio: float,
+    ):
+        if self.rank == 0 and getattr(self, "_tp_local_archiver", None) is not None:
+            return True
+        from tinyvllm.lora.triton_windowed_exp_field import WindowedExpFieldL1EvictionArchiver
+
+        self._tp_local_archiver = WindowedExpFieldL1EvictionArchiver(
+            max_l0_slots=int(max_l0_slots),
+            max_l2_entries=int(max_l2_entries),
+            min_archive_tokens=int(min_archive_tokens),
+            keep_tail_tokens=int(keep_tail_tokens),
+            sink_tokens=int(sink_tokens),
+            window_size=int(window_size),
+            neurons_per_window_head=int(neurons_per_window_head),
+            polish_steps=int(polish_steps),
+            use_omp=bool(use_omp),
+            adaptive_head_ratios=bool(adaptive_head_ratios),
+            async_background=bool(async_background),
+            min_reuse_hits=int(min_reuse_hits),
+            high_watermark_ratio=float(high_watermark_ratio),
+        )
+        return True
+
     def tp_set_latent_graph_c_max(self, c_max: int):
         for dp in getattr(self.model, "_paged_latent_dir_pools", []):
             if int(c_max) > dp._graph_captured_c_max:
@@ -6231,8 +6268,16 @@ class ModelRunner:
         quest_enabled = config.quest_top_k_blocks > 0
         summary_bytes = (2 * model_config.num_hidden_layers * num_kv_heads *
                          head_dim * elem_bytes) if quest_enabled else 0
+        win_exp_enabled = bool(getattr(config, "windowed_exp_field_mode", False)) and int(getattr(config, "latent_dir_max_slots", 0)) > 0
+        num_q_heads_local = int(model_config.num_attention_heads) // self.world_size
+        q_sketch_spb = max(1, self.block_size // 16)
+        q_sketch_bytes = (
+            model_config.num_hidden_layers * q_sketch_spb * num_q_heads_local * head_dim * 2
+            if win_exp_enabled
+            else 0
+        )
 
-        per_block = block_bytes + kv_scale_bytes_per_block + summary_bytes
+        per_block = block_bytes + kv_scale_bytes_per_block + summary_bytes + q_sketch_bytes
         if int(getattr(config, "max_kvcache_blocks", 0)) > 0:
             avail_by_free = int(free * 0.90) // per_block
             auto_num_blocks = min(int(config.max_kvcache_blocks), avail_by_free)
@@ -6343,6 +6388,16 @@ class ModelRunner:
             self.kv_summary[1].fill_(float("-inf"))
         else:
             self.kv_summary = None
+
+        if win_exp_enabled:
+            self.pre_rope_q_sketch = torch.zeros(
+                L, nb, q_sketch_spb, num_q_heads_local, head_dim, dtype=torch.float16, device=self.kv_cache.device
+            )
+            for l_idx, p in enumerate(getattr(self.model, "_windowed_exp_field_pools", [])):
+                if l_idx < L:
+                    p.bind_paged_q_sketch(self.pre_rope_q_sketch[l_idx], block_size=self.block_size)
+        else:
+            self.pre_rope_q_sketch = None
 
         if config.kv_offload_mvp0:
             self.kv_offload = KVOffloadMVP0(

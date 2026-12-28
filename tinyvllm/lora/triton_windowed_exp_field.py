@@ -1365,6 +1365,44 @@ def _multislot_tc_reduce_merge_kernel(
     tl.store(out_o_ptr + io_base + HALF_D + offs_h, (v_hi_run / denom).to(out_o_ptr.dtype.element_ty))
 
 
+@triton.jit
+def _record_prefill_q_sketch_kernel(
+    q_ptr,              # [N_tok, H_Q_D] pre-RoPE Q after q_norm
+    slot_ptr,           # [N_tok] int32/int64 physical slot = block_id * BLOCK_SIZE + blk_off
+    sketch_ptr,         # [max_sketch_rows, H_Q_D] fp16 contiguous
+    n_tok: int,
+    max_sketch_rows: int,
+    stride_qt: int,
+    H_Q_D: tl.constexpr,
+    BLOCK_SIZE: tl.constexpr,
+    SAMPLES_PER_BLK: tl.constexpr,
+    STRIDE_TOK: tl.constexpr,
+    BLOCK_HD: tl.constexpr,
+):
+    tid = tl.program_id(0)
+    if tid >= n_tok:
+        return
+    slot = tl.load(slot_ptr + tid).to(tl.int64)
+    if slot < 0:
+        return
+    blk_off = slot % BLOCK_SIZE
+    if (blk_off % STRIDE_TOK) != 0:
+        return
+    sample_idx = blk_off // STRIDE_TOK
+    if sample_idx >= SAMPLES_PER_BLK:
+        return
+    dst_row = (slot // BLOCK_SIZE) * SAMPLES_PER_BLK + sample_idx
+    if dst_row >= max_sketch_rows:
+        return
+    q_row = q_ptr + tid * stride_qt
+    s_row = sketch_ptr + dst_row * H_Q_D
+    for off in range(0, H_Q_D, BLOCK_HD):
+        cols = off + tl.arange(0, BLOCK_HD)
+        m = cols < H_Q_D
+        v = tl.load(q_row + cols, mask=m, other=0.0).to(tl.float16)
+        tl.store(s_row + cols, v, mask=m)
+
+
 class MultiSlotWindowedExpFieldPool(nn.Module):
     """Native HayateLLM Multi-Slot Pure-Weight Windowed Pool (Zero SVD, Zero Token Directory).
 
@@ -1403,6 +1441,8 @@ class MultiSlotWindowedExpFieldPool(nn.Module):
         self._shared_step_cache = shared_step_cache
         self._scratch_holder = shared_scratch_holder if shared_scratch_holder is not None else {"eager": {}, "graph": {}}
         self.has_any_active_slot: bool = False
+        self._paged_q_sketch: torch.Tensor | None = None
+        self._q_sketch_block_size: int = 256
 
         dev = torch.device(device)
         self.register_buffer("inv_freq", inv_freq.detach().to(device=dev, dtype=torch.float32).contiguous())
@@ -1420,6 +1460,60 @@ class MultiSlotWindowedExpFieldPool(nn.Module):
         self.register_buffer("win_offsets", torch.zeros((self.max_slots, self.max_windows, self.num_kv_heads, 2), device=dev, dtype=torch.int32))
         self.register_buffer("win_lags", torch.zeros((self.max_slots, self.max_windows), device=dev, dtype=torch.int32))
         self.register_buffer("slot_num_win", torch.zeros((self.max_slots,), device=dev, dtype=torch.int32))
+
+    def bind_paged_q_sketch(self, paged_q_sketch: torch.Tensor, block_size: int = 256) -> None:
+        """Bind `[num_blocks, samples_per_block, H_q, D]` FP16 buffer for zero-overhead prefill True-Q piggybacking."""
+        self._paged_q_sketch = paged_q_sketch
+        self._q_sketch_block_size = int(block_size)
+
+    @torch.no_grad()
+    def record_prefill_pre_rope_q(self, q_pre_rope: torch.Tensor) -> None:
+        """Zero-sync piggyback capture of pre-RoPE `Q` vectors (post-`q_norm`, pre-`rotary_emb`) during L1 Prefill."""
+        sketch = self._paged_q_sketch
+        if sketch is None:
+            return
+        from tinyvllm.utils.context import get_context
+
+        ctx = get_context()
+        if not ctx.is_prefill or ctx.slot_mapping is None or ctx.latent_dir_has_active:
+            return
+        n_tok = int(q_pre_rope.shape[0])
+        if n_tok <= 0:
+            return
+        hq_d = self.num_q_heads * self.head_dim
+        q_2d = q_pre_rope.view(n_tok, hq_d)
+        nb, spb = int(sketch.shape[0]), int(sketch.shape[1])
+        bs = max(1, int(self._q_sketch_block_size))
+        stride_tok = max(1, bs // spb)
+        max_rows = nb * spb
+        flat_sketch = sketch.view(max_rows, hq_d)
+
+        if _HAS_TRITON and q_2d.is_cuda:
+            _record_prefill_q_sketch_kernel[(n_tok,)](
+                q_2d,
+                ctx.slot_mapping,
+                flat_sketch,
+                n_tok,
+                max_rows,
+                int(q_2d.stride(0)),
+                H_Q_D=hq_d,
+                BLOCK_SIZE=bs,
+                SAMPLES_PER_BLK=spb,
+                STRIDE_TOK=stride_tok,
+                BLOCK_HD=min(512, max(64, 1 << (hq_d - 1).bit_length())),
+                num_warps=2,
+            )
+            return
+
+        slots = ctx.slot_mapping[:n_tok].to(dtype=torch.long, device=q_2d.device)
+        blk_off = torch.remainder(slots, bs)
+        s_idx = torch.div(blk_off, stride_tok, rounding_mode="floor")
+        valid = (slots >= 0) & (torch.remainder(blk_off, stride_tok) == 0) & (s_idx < spb)
+        if bool(valid.any()):
+            dst = torch.div(slots[valid], bs, rounding_mode="floor") * spb + s_idx[valid]
+            in_b = dst < max_rows
+            if bool(in_b.any()):
+                flat_sketch.index_copy_(0, dst[in_b], q_2d[valid][in_b].to(dtype=flat_sketch.dtype))
 
     @torch.no_grad()
     def load_slot(
@@ -1978,128 +2072,211 @@ def compile_paged_l1_kv_to_windowed_exp_field(
     *,
     num_q_heads: int,
     inv_freq: torch.Tensor,
+    pre_rope_q_sketches: Sequence[torch.Tensor | None] | torch.Tensor | None = None,
     sink_tokens: int = 4,
     window_size: int = 2000,
     neurons_per_window_head: int = 512,
-    polish_steps: int = 6,
+    polish_steps: int = 8,
     use_omp: bool = False,
+    adaptive_head_ratios: bool = False,
+    rel_error_tol: float = 0.040,
+    seed: int = 20261228,
 ) -> WindowedExpFieldReceipt:
-    """Zero-forward online L1-eviction compiler: extracts real post-RoPE KV from HayateLLM's L1 Paged KV Cache
-    and compiles all `(W windows x H_kv heads)` in parallel per layer into pure `(W_K, b_ell, W_V)` weight blocks!
-    (Zero SVD, Zero Token Directory!)
+    """Zero-extra-forward online L1-eviction compiler:
+    Extracts real post-RoPE KV (and piggybacked pre-RoPE True-Q sketches captured during L1 Prefill when available!)
+    from HayateLLM's L1 Paged KV Cache and compiles all `(W windows x H_kv heads)` in parallel per layer into
+    pure `(W_K, b_ell, W_V)` weight blocks! (Zero SVD, Zero Token Directory!)
     """
     from tinyvllm.lora.l1_eviction_archiver import extract_post_rope_kv_from_paged_cache
     from tinyvllm.lora.streaming_lsm_kv_field import fit_batched_exp_field_chunk
 
-    k_layers, v_layers = extract_post_rope_kv_from_paged_cache(kv_cache, block_ids, num_tokens)
-    n_layers = len(k_layers)
-    h_kv, _, d = [int(x) for x in k_layers[0].shape]
-    dev = kv_cache.device
-    s_tok = min(int(sink_tokens), max(0, int(num_tokens) - 16))
-    body_len = int(num_tokens) - s_tok
-    n_win = max(1, (body_len + int(window_size) - 1) // int(window_size))
+    with torch.inference_mode(False):
+        k_layers, v_layers = extract_post_rope_kv_from_paged_cache(kv_cache, block_ids, num_tokens)
+        n_layers = len(k_layers)
+        h_kv, _, d = [int(x) for x in k_layers[0].shape]
+        h_q = int(num_q_heads)
+        gqa = max(1, h_q // h_kv)
+        bs_actual = int(kv_cache.shape[3])
+        dev = kv_cache.device
+        blk_idx = torch.tensor(list(block_ids), dtype=torch.long, device=dev)
+        inv_f = inv_freq.to(device=dev, dtype=torch.float32).contiguous()
 
-    win_spans: list[tuple[int, int]] = []
-    for w_i in range(n_win):
-        a = s_tok + (w_i * body_len) // n_win
-        b = s_tok + ((w_i + 1) * body_len) // n_win
-        win_spans.append((a, b))
+        s_tok = min(int(sink_tokens), max(0, int(num_tokens) - 16))
+        body_len = int(num_tokens) - s_tok
+        n_win = max(1, (body_len + int(window_size) - 1) // int(window_size))
 
-    # Precompute inverse-RoPE (cos_neg, sin_neg) for each window's `end_pos`!
-    end_positions = torch.tensor([-float(b) for _, b in win_spans], device=dev, dtype=torch.float32)  # [W]
-    angs = torch.outer(end_positions, inv_freq.to(device=dev, dtype=torch.float32))
-    cos_negs = torch.cat([angs.cos(), angs.cos()], dim=-1)  # [W, D]
-    sin_negs = torch.cat([angs.sin(), angs.sin()], dim=-1)  # [W, D]
+        win_spans: list[tuple[int, int]] = []
+        for w_i in range(n_win):
+            a = s_tok + (w_i * body_len) // n_win
+            b = s_tok + ((w_i + 1) * body_len) // n_win
+            win_spans.append((a, b))
 
-    sink_ks, sink_vs, per_layer_slices = [], [], []
-    dummy_sk = torch.zeros((h_kv, 1, d), device=dev, dtype=torch.float16)
+        end_positions = torch.tensor([-float(b) for _, b in win_spans], device=dev, dtype=torch.float32)  # [W]
+        angs = torch.outer(end_positions, inv_f)
+        cos_negs = torch.cat([angs.cos(), angs.cos()], dim=-1)  # [W, D]
+        sin_negs = torch.cat([angs.sin(), angs.sin()], dim=-1)  # [W, D]
 
-    min_w_len = min(b - a for a, b in win_spans)
-    max_w_len = max(b - a for a, b in win_spans)
-    m_target = min(int(neurons_per_window_head), min_w_len)
-    r_single = (float(m_target) / float(max(1, max_w_len)),)
+        sink_ks, sink_vs, per_layer_slices = [], [], []
+        dummy_sk = torch.zeros((h_kv, 1, d), device=dev, dtype=torch.float16)
 
-    for l_i in range(n_layers):
-        kl = k_layers[l_i].float()  # [H_kv, T, D]
-        vl = v_layers[l_i].float()
-        sink_ks.append(kl[:, :s_tok, :].to(torch.bfloat16).contiguous())
-        sink_vs.append(vl[:, :s_tok, :].to(torch.bfloat16).contiguous())
+        min_w_len = min(b - a for a, b in win_spans)
+        max_w_len = max(b - a for a, b in win_spans)
+        m_target = min(int(neurons_per_window_head), min_w_len)
+        r_cap = float(m_target) / float(max(1, max_w_len))
+        cand_ratios = (min(0.16, r_cap), r_cap) if (adaptive_head_ratios and r_cap > 0.18) else (r_cap,)
 
-        # Pack `[W * H_kv, max_w_len, D]` so ALL `W * H_kv` window-heads solve in ONE Tensor-Core batch!
-        wh_tot = n_win * h_kv
-        k_pad = torch.zeros((n_win, h_kv, max_w_len, d), device=dev, dtype=torch.float32)
-        v_pad = torch.zeros((n_win, h_kv, max_w_len, d), device=dev, dtype=torch.float32)
-        b_pad = torch.full((n_win, h_kv, max_w_len), -1.0e9, device=dev, dtype=torch.float32)
-        for w_i, (a, b) in enumerate(win_spans):
-            lw = b - a
-            k_pad[w_i, :, :lw, :] = kl[:, a:b, :]
-            v_pad[w_i, :, :lw, :] = vl[:, a:b, :]
-            b_pad[w_i, :, :lw] = 0.0
+        rng_g = torch.Generator(device=dev)
+        rng_g.manual_seed(int(seed))
 
-        k_flat = k_pad.reshape(wh_tot, max_w_len, d)
-        v_flat = v_pad.reshape(wh_tot, max_w_len, d)
-        b_flat = b_pad.reshape(wh_tot, max_w_len)
+        for l_i in range(n_layers):
+            kl = k_layers[l_i].float()  # [H_kv, T, D]
+            vl = v_layers[l_i].float()
+            sink_ks.append(kl[:, :s_tok, :].to(torch.bfloat16).contiguous())
+            sink_vs.append(vl[:, :s_tok, :].to(torch.bfloat16).contiguous())
 
-        # Self-key + tangent + isotropic off-window probes (`N_tr = 640`, `N_vl = 160`, 0 extra LLM forward pass!)
-        with torch.no_grad():
-            n_self = min(512, min_w_len)
-            stride_s = max(1, min_w_len // n_self)
-            k_sub = k_flat[:, : n_self * stride_s : stride_s, :][:, :n_self, :]
-            q_self = F.normalize(k_sub, p=2, dim=-1) * (math.sqrt(float(d)) * 1.15)
-            q_self = q_self + torch.randn_like(q_self) * (0.06 * q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
-            q_off = torch.randn((wh_tot, 128, d), device=dev, dtype=torch.float32) * (q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
-            q_tr = torch.cat([q_self, q_off], dim=1)
-            q_vl = q_tr[:, ::4, :].contiguous()
-
-        if use_omp:
-            z_cos = torch.ones((d,), device=dev, dtype=torch.float32)
-            z_sin = torch.zeros((d,), device=dev, dtype=torch.float32)
-            ck_l, cb_l, cv_l, _ = seal_window_layer_batched_omp_fast(
-                k_flat, v_flat, q_tr, q_vl, z_cos, z_sin,
-                key_bias=b_flat,
-                rel_error_tol=0.0,
-                candidate_ratios=r_single,
-                polish_steps=polish_steps,
-                lr=0.025,
-            )
-            ck_f = torch.stack(ck_l, dim=0)
-            cb_f = torch.stack(cb_l, dim=0)
-            cv_f = torch.stack(cv_l, dim=0)
-        else:
-            ck_f, cb_f, cv_f, _ = fit_batched_exp_field_chunk(
-                k_flat, b_flat, v_flat, q_tr, q_vl, target_width=m_target, polish_steps=polish_steps, lr=0.025
-            )
-
-        with torch.no_grad():
-            m_actual = int(ck_f.shape[1])
-            ck_4d = ck_f.view(n_win, h_kv, m_actual, d)
-            cb_3d = cb_f.view(n_win, h_kv, m_actual)
-            cv_4d = cv_f.view(n_win, h_kv, m_actual, d)
-            l_sls = []
+            wh_tot = n_win * h_kv
+            k_pad = torch.zeros((n_win, h_kv, max_w_len, d), device=dev, dtype=torch.float32)
+            v_pad = torch.zeros((n_win, h_kv, max_w_len, d), device=dev, dtype=torch.float32)
+            b_pad = torch.full((n_win, h_kv, max_w_len), -1.0e9, device=dev, dtype=torch.float32)
             for w_i, (a, b) in enumerate(win_spans):
-                ck_canon = fold_inverse_rope_into_keys(ck_4d[w_i], cos_negs[w_i], sin_negs[w_i])
-                l_sls.append(
-                    PackedLayerWeightSlice.from_head_lists(
-                        1, a, b,
-                        [ck_canon[h_i] for h_i in range(h_kv)],
-                        [cb_3d[w_i, h_i] for h_i in range(h_kv)],
-                        [cv_4d[w_i, h_i] for h_i in range(h_kv)],
-                        dummy_sk,
-                    )
-                )
-            per_layer_slices.append(l_sls)
+                lw = b - a
+                k_pad[w_i, :, :lw, :] = kl[:, a:b, :]
+                v_pad[w_i, :, :lw, :] = vl[:, a:b, :]
+                b_pad[w_i, :, :lw] = 0.0
 
-    return WindowedExpFieldReceipt(
-        num_layers=n_layers,
-        num_q_heads=int(num_q_heads),
-        num_kv_heads=h_kv,
-        head_dim=d,
-        logical_tokens=int(num_tokens),
-        window_size=int(window_size),
-        per_layer_sink_k=sink_ks,
-        per_layer_sink_v=sink_vs,
-        per_layer_slices=per_layer_slices,
-    )
+            k_flat = k_pad.reshape(wh_tot, max_w_len, d)
+            v_flat = v_pad.reshape(wh_tot, max_w_len, d)
+            b_flat = b_pad.reshape(wh_tot, max_w_len)
+
+            sketch_l = None
+            if pre_rope_q_sketches is not None:
+                sketch_l = pre_rope_q_sketches[l_i] if isinstance(pre_rope_q_sketches, (list, tuple)) else pre_rope_q_sketches[l_i]
+
+            used_true_q = False
+            if sketch_l is not None and int(sketch_l.shape[2]) == h_q:
+                with torch.no_grad():
+                    spb = int(sketch_l.shape[1])
+                    stride_tok = max(1, bs_actual // spb)
+                    n_q_tot = min(len(block_ids) * spb, (int(num_tokens) + stride_tok - 1) // stride_tok)
+                    if n_q_tot >= 4:
+                        q_doc = sketch_l.index_select(0, blk_idx).reshape(-1, h_q, d)[:n_q_tot].float()
+                        if float(q_doc.square().mean().item()) > 1.0e-8:
+                            used_true_q = True
+                            win_q_bases: list[torch.Tensor] = []
+                            for a, b in win_spans:
+                                s0 = min(a // stride_tok, n_q_tot - 1)
+                                s1 = max(s0 + 1, min(n_q_tot, (b + stride_tok - 1) // stride_tok))
+                                q_in = q_doc[s0:s1]
+                                q_oth = torch.cat([q_doc[:s0], q_doc[s1:]], dim=0)
+                                if int(q_oth.shape[0]) > 0:
+                                    st_o = max(1, int(q_oth.shape[0]) // 64)
+                                    q_off_u = q_oth[::st_o][:64]
+                                else:
+                                    q_std = q_in.std(dim=(0, 2), keepdim=True).clamp(min=1e-4)
+                                    q_off_u = torch.randn((32, h_q, d), generator=rng_g, device=dev, dtype=torch.float32) * q_std
+                                win_q_bases.append(torch.cat([q_in, q_off_u], dim=0))
+
+                            n_base = min(224, max(int(x.shape[0]) for x in win_q_bases))
+                            q_base_pack = torch.empty((n_win, n_base, h_q, d), device=dev, dtype=torch.float32)
+                            end_vec = torch.empty((n_win, n_base), device=dev, dtype=torch.long)
+                            for w_i, ((_, b), qb) in enumerate(zip(win_spans, win_q_bases)):
+                                idx_cyc = torch.arange(n_base, device=dev) % int(qb.shape[0])
+                                q_base_pack[w_i] = qb.index_select(0, idx_cyc)
+                                end_vec[w_i] = int(b)
+
+                            qb_flat = q_base_pack.reshape(n_win * n_base, h_q, d)
+                            eb_flat = end_vec.reshape(n_win * n_base)
+                            nb_tot = n_win * n_base
+                            p1 = torch.randint(2, 128, (nb_tot,), generator=rng_g, device=dev, dtype=torch.long) + eb_flat
+                            p2 = torch.randint(128, 2560, (nb_tot,), generator=rng_g, device=dev, dtype=torch.long) + eb_flat
+                            p3 = torch.randint(2560, 10240, (nb_tot,), generator=rng_g, device=dev, dtype=torch.long) + eb_flat
+                            p4 = torch.randint(10240, 24576, (nb_tot,), generator=rng_g, device=dev, dtype=torch.long) + eb_flat
+
+                            r1 = _rotate_delta_pytorch(qb_flat, p1.float(), inv_f).view(n_win, n_base, h_kv, gqa, d)
+                            r2 = _rotate_delta_pytorch(qb_flat, p2.float(), inv_f).view(n_win, n_base, h_kv, gqa, d)
+                            r3 = _rotate_delta_pytorch(qb_flat, p3.float(), inv_f).view(n_win, n_base, h_kv, gqa, d)
+                            r4 = _rotate_delta_pytorch(qb_flat, p4.float(), inv_f).view(n_win, n_base, h_kv, gqa, d)
+                            # -> [n_win, h_kv, 4 * n_base * gqa, d] -> [wh_tot, tot_q, d]
+                            q_cat = (
+                                torch.cat([r1, r2, r3, r4], dim=1)
+                                .permute(0, 2, 1, 3, 4)
+                                .reshape(wh_tot, 4 * n_base * gqa, d)
+                            )
+                            tot_q = int(q_cat.shape[1])
+                            perm = torch.randperm(tot_q, generator=rng_g, device=dev)
+                            n_vl = min(512, max(32, tot_q // 5))
+                            n_tr = min(2048, tot_q - n_vl)
+                            q_tr = q_cat.index_select(1, perm[:n_tr]).contiguous()
+                            q_vl = q_cat.index_select(1, perm[n_tr : n_tr + n_vl]).contiguous()
+                            q_vl = q_vl + torch.randn_like(q_vl) * (0.04 * q_vl.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
+
+            if not used_true_q:
+                with torch.no_grad():
+                    n_self = min(512, min_w_len)
+                    stride_s = max(1, min_w_len // n_self)
+                    k_sub = k_flat[:, : n_self * stride_s : stride_s, :][:, :n_self, :]
+                    q_self = F.normalize(k_sub, p=2, dim=-1) * (math.sqrt(float(d)) * 1.15)
+                    q_self = q_self + torch.randn_like(q_self) * (0.06 * q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
+                    q_off = torch.randn((wh_tot, 128, d), device=dev, dtype=torch.float32) * (q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
+                    q_tr = torch.cat([q_self, q_off], dim=1)
+                    q_vl = q_tr[:, ::4, :].contiguous()
+
+            if use_omp:
+                z_cos = torch.ones((d,), device=dev, dtype=torch.float32)
+                z_sin = torch.zeros((d,), device=dev, dtype=torch.float32)
+                ck_l, cb_l, cv_l, _ = seal_window_layer_batched_omp_fast(
+                    k_flat, v_flat, q_tr, q_vl, z_cos, z_sin,
+                    key_bias=b_flat,
+                    rel_error_tol=(float(rel_error_tol) if len(cand_ratios) > 1 else 0.0),
+                    candidate_ratios=cand_ratios,
+                    polish_steps=polish_steps,
+                    lr=0.025,
+                )
+                with torch.no_grad():
+                    l_sls = []
+                    for w_i, (a, b) in enumerate(win_spans):
+                        ks_w = [
+                            fold_inverse_rope_into_keys(ck_l[w_i * h_kv + h_i].unsqueeze(0), cos_negs[w_i], sin_negs[w_i])[0]
+                            for h_i in range(h_kv)
+                        ]
+                        bs_w = [cb_l[w_i * h_kv + h_i] for h_i in range(h_kv)]
+                        vs_w = [cv_l[w_i * h_kv + h_i] for h_i in range(h_kv)]
+                        l_sls.append(PackedLayerWeightSlice.from_head_lists(1, a, b, ks_w, bs_w, vs_w, dummy_sk))
+                    per_layer_slices.append(l_sls)
+            else:
+                ck_f, cb_f, cv_f, _ = fit_batched_exp_field_chunk(
+                    k_flat, b_flat, v_flat, q_tr, q_vl, target_width=m_target, polish_steps=polish_steps, lr=0.025
+                )
+                with torch.no_grad():
+                    m_actual = int(ck_f.shape[1])
+                    ck_4d = ck_f.view(n_win, h_kv, m_actual, d)
+                    cb_3d = cb_f.view(n_win, h_kv, m_actual)
+                    cv_4d = cv_f.view(n_win, h_kv, m_actual, d)
+                    l_sls = []
+                    for w_i, (a, b) in enumerate(win_spans):
+                        ck_canon = fold_inverse_rope_into_keys(ck_4d[w_i], cos_negs[w_i], sin_negs[w_i])
+                        l_sls.append(
+                            PackedLayerWeightSlice.from_head_lists(
+                                1, a, b,
+                                [ck_canon[h_i] for h_i in range(h_kv)],
+                                [cb_3d[w_i, h_i] for h_i in range(h_kv)],
+                                [cv_4d[w_i, h_i] for h_i in range(h_kv)],
+                                dummy_sk,
+                            )
+                        )
+                    per_layer_slices.append(l_sls)
+
+        return WindowedExpFieldReceipt(
+            num_layers=n_layers,
+            num_q_heads=h_q,
+            num_kv_heads=h_kv,
+            head_dim=d,
+            logical_tokens=int(num_tokens),
+            window_size=int(window_size),
+            per_layer_sink_k=sink_ks,
+            per_layer_sink_v=sink_vs,
+            per_layer_slices=per_layer_slices,
+        )
 
 
 def compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
@@ -2115,6 +2292,7 @@ def compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
     candidate_ratios: tuple[float, ...] = (0.14, 0.28, 0.45),
     rel_error_tol: float = 0.040,
     polish_steps: int = 20,
+    max_train_probes: int = 6144,
     seed: int = 20261226,
 ) -> tuple[WindowedExpFieldReceipt, list[float]]:
     """Unified True-Q OMP compiler running directly on `LLMEngine.model_runner.model` (0 duplicate model VRAM!):
@@ -2282,8 +2460,8 @@ def compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
                 q_cat = torch.cat(q_list, dim=1).view(h_kv, gqa * sum(int(x.shape[1]) for x in q_list), d)
                 tot_q = int(q_cat.shape[1])
                 perm = torch.randperm(tot_q, generator=rng_g, device=dev)
-                n_vl = min(1024, tot_q // 6)
-                n_tr = min(6144, tot_q - n_vl)
+                n_vl = min(512, max(64, tot_q // 6))
+                n_tr = min(int(max_train_probes), tot_q - n_vl)
                 q_tr_b = q_cat.index_select(1, perm[:n_tr])
                 q_vl_b = q_cat.index_select(1, perm[n_tr : n_tr + n_vl])
                 q_vl_b = q_vl_b + torch.randn_like(q_vl_b) * (0.05 * q_vl_b.std(dim=(1, 2), keepdim=True))
@@ -2418,12 +2596,15 @@ class WindowedExpFieldL1EvictionArchiver:
         sink_tokens: int = 4,
         window_size: int = 2000,
         neurons_per_window_head: int = 384,
-        polish_steps: int = 6,
+        polish_steps: int = 8,
         use_omp: bool = True,
+        adaptive_head_ratios: bool = True,
+        async_background: bool = False,
         min_reuse_hits: int = 1,
         high_watermark_ratio: float = 0.65,
     ) -> None:
         from collections import OrderedDict
+        import queue
         import threading
 
         self.max_l0_slots = int(max_l0_slots)
@@ -2435,28 +2616,235 @@ class WindowedExpFieldL1EvictionArchiver:
         self.neurons_per_window_head = int(neurons_per_window_head)
         self.polish_steps = int(polish_steps)
         self.use_omp = bool(use_omp)
+        self.adaptive_head_ratios = bool(adaptive_head_ratios)
         self.min_reuse_hits = int(min_reuse_hits)
         self.high_watermark_ratio = float(high_watermark_ratio)
 
         # Compatibility flags checked by `cpp_fast_scheduler.py`
-        self.async_background: bool = False
+        self.async_background: bool = bool(async_background)
         self.enable_online_stage1_gate: bool = False
         self.adaptive_svd_gate: bool = False
         self.enable_kl_circuit_breaker: bool = False
         self.segment_tokens: int = int(window_size)
 
         self._lock = threading.Lock()
+        self._bg_cv = threading.Condition(self._lock)
+        self._bg_queue: queue.Queue = queue.Queue()
+        self._bg_thread: threading.Thread | None = None
+        self._bg_stream = None
+        self._inflight_count: int = 0
+        self._completed_unpins: list[list[int]] = []
+
         self._store: OrderedDict[str, ArchivedWindowedWeightEntry] = OrderedDict()
         self._free_l0_slots: list[int] = list(range(1, self.max_l0_slots + 1))
         self._l0_lru_slots: OrderedDict[int, str] = OrderedDict()
         self.stats: dict[str, float | int] = {
             "l1_eviction_archives": 0,
+            "async_bg_archives": 0,
             "l0_direct_hits": 0,
             "l2_to_l0_wakeups": 0,
             "l1_hot_bypasses": 0,
             "total_archive_seconds": 0.0,
             "total_wakeup_ms": 0.0,
         }
+
+    def _ensure_bg_worker(self) -> None:
+        import threading
+
+        with self._lock:
+            if self._bg_thread is not None and self._bg_thread.is_alive():
+                return
+            t = threading.Thread(target=self._bg_worker_loop, name="hayate-windowed-bg-archiver", daemon=True)
+            self._bg_thread = t
+            t.start()
+
+    def _bg_worker_loop(self) -> None:
+        while True:
+            job = self._bg_queue.get()
+            if job is None:
+                break
+            try:
+                self._run_bg_job(job)
+            finally:
+                with self._bg_cv:
+                    self._inflight_count = max(0, self._inflight_count - 1)
+                    self._completed_unpins.append(list(job["block_ids"]))
+                    self._bg_cv.notify_all()
+
+    def _compile_job_receipt(
+        self,
+        *,
+        kv_cache: torch.Tensor,
+        block_ids: list[int] | tuple[int, ...],
+        num_tokens: int,
+        model: nn.Module,
+        num_q_heads: int,
+    ) -> tuple[WindowedExpFieldReceipt, float]:
+        import time as _time
+
+        pools: list[MultiSlotWindowedExpFieldPool] | None = getattr(model, "_windowed_exp_field_pools", None)
+        if not pools:
+            raise RuntimeError("WindowedExpFieldL1EvictionArchiver requires windowed_exp_field_mode=True on model")
+        inv_freq = pools[0].inv_freq
+        max_win_cap = int(pools[0].max_windows)
+        max_m_cap = int(pools[0].cap_m)
+        q_sketches = [p._paged_q_sketch for p in pools]
+        has_sketches = any(s is not None for s in q_sketches)
+
+        body_est = max(1, int(num_tokens) - self.sink_tokens)
+        eff_win_sz = max(int(self.window_size), (body_est + max_win_cap - 1) // max_win_cap)
+        n_win_est = max(1, (body_est + eff_win_sz - 1) // eff_win_sz)
+        eff_neurons = min(int(self.neurons_per_window_head), max_m_cap // n_win_est)
+
+        t0 = _time.perf_counter()
+        receipt = compile_paged_l1_kv_to_windowed_exp_field(
+            kv_cache,
+            block_ids,
+            int(num_tokens),
+            num_q_heads=int(num_q_heads),
+            inv_freq=inv_freq,
+            pre_rope_q_sketches=(q_sketches if has_sketches else None),
+            sink_tokens=self.sink_tokens,
+            window_size=eff_win_sz,
+            neurons_per_window_head=eff_neurons,
+            polish_steps=self.polish_steps,
+            use_omp=self.use_omp,
+            adaptive_head_ratios=self.adaptive_head_ratios,
+        )
+        return receipt, (_time.perf_counter() - t0)
+
+    def _run_bg_job(self, job: dict) -> None:
+        import time as _time
+
+        k_str = str(job["key"])
+        kv_cache: torch.Tensor = job["kv_cache"]
+        model: nn.Module = job["model"]
+        reserved_slot: int = int(job["reserved_slot"])
+        fg_ev = job.get("fg_ready_event")
+
+        t0 = _time.perf_counter()
+        if kv_cache.is_cuda:
+            if self._bg_stream is None:
+                self._bg_stream = torch.cuda.Stream(device=kv_cache.device)
+            if fg_ev is not None:
+                self._bg_stream.wait_event(fg_ev)
+            with torch.cuda.stream(self._bg_stream):
+                receipt, _ = self._compile_job_receipt(
+                    kv_cache=kv_cache,
+                    block_ids=job["block_ids"],
+                    num_tokens=job["num_tokens"],
+                    model=model,
+                    num_q_heads=job["num_q_heads"],
+                )
+                if reserved_slot > 0:
+                    load_windowed_receipt_into_slot(model, reserved_slot, receipt)
+                cpu_bak = (
+                    _move_windowed_receipt_to_device(receipt, "cpu")
+                    if (reserved_slot == 0 or self.max_l2_entries > self.max_l0_slots)
+                    else None
+                )
+                del receipt
+                done_ev = torch.cuda.Event()
+                done_ev.record(self._bg_stream)
+            done_ev.synchronize()
+        else:
+            receipt, _ = self._compile_job_receipt(
+                kv_cache=kv_cache,
+                block_ids=job["block_ids"],
+                num_tokens=job["num_tokens"],
+                model=model,
+                num_q_heads=job["num_q_heads"],
+            )
+            if reserved_slot > 0:
+                load_windowed_receipt_into_slot(model, reserved_slot, receipt)
+            cpu_bak = (
+                _move_windowed_receipt_to_device(receipt, "cpu")
+                if (reserved_slot == 0 or self.max_l2_entries > self.max_l0_slots)
+                else None
+            )
+            del receipt
+        dt = _time.perf_counter() - t0
+
+        pt_tup = tuple(int(t) for t in job["prefix_tokens"][: int(job["num_tokens"])])
+        with self._lock:
+            if reserved_slot > 0:
+                self._l0_lru_slots[reserved_slot] = k_str
+            entry = ArchivedWindowedWeightEntry(
+                key=k_str,
+                prefix_tokens=pt_tup,
+                head64=pt_tup[:64],
+                num_tokens=int(job["num_tokens"]),
+                l0_slot_id=reserved_slot,
+                cpu_backup=cpu_bak,
+                archive_compile_seconds=dt,
+            )
+            self._store[k_str] = entry
+            self.stats["l1_eviction_archives"] = int(self.stats["l1_eviction_archives"]) + 1
+            self.stats["async_bg_archives"] = int(self.stats["async_bg_archives"]) + 1
+            self.stats["total_archive_seconds"] = float(self.stats["total_archive_seconds"]) + dt
+
+    def submit_async_background_victim(
+        self,
+        *,
+        key: str,
+        prefix_tokens: list[int] | tuple[int, ...],
+        block_ids: list[int] | tuple[int, ...],
+        num_tokens: int,
+        kv_cache: torch.Tensor,
+        model: nn.Module,
+        num_q_heads: int,
+        rope_theta: float = 1000000.0,
+        segment_tokens_override: int | None = None,
+    ) -> None:
+        k_str = str(key)
+        with self._bg_cv:
+            if k_str in self._store or int(num_tokens) < self.min_archive_tokens:
+                self._completed_unpins.append(list(block_ids))
+                return
+            while len(self._store) + self._inflight_count >= self.max_l2_entries and self._store:
+                _old_k, old_ent = self._store.popitem(last=False)
+                if old_ent.l0_slot_id > 0:
+                    s_old = old_ent.l0_slot_id
+                    self._l0_lru_slots.pop(s_old, None)
+                    if s_old not in self._free_l0_slots:
+                        self._free_l0_slots.append(s_old)
+            reserved_slot = self._free_l0_slots.pop(0) if self._free_l0_slots else 0
+            self._inflight_count += 1
+
+        self._ensure_bg_worker()
+        fg_ev = None
+        if kv_cache.is_cuda:
+            fg_ev = torch.cuda.Event()
+            fg_ev.record(torch.cuda.current_stream(kv_cache.device))
+        self._bg_queue.put(
+            {
+                "key": k_str,
+                "prefix_tokens": list(prefix_tokens),
+                "block_ids": list(block_ids),
+                "num_tokens": int(num_tokens),
+                "kv_cache": kv_cache,
+                "model": model,
+                "num_q_heads": int(num_q_heads),
+                "reserved_slot": reserved_slot,
+                "fg_ready_event": fg_ev,
+            }
+        )
+
+    def drain_completed_unpins(self) -> list[list[int]]:
+        with self._lock:
+            if not self._completed_unpins:
+                return []
+            out = list(self._completed_unpins)
+            self._completed_unpins.clear()
+            return out
+
+    def flush_background_archives(self) -> list[list[int]]:
+        with self._bg_cv:
+            while self._inflight_count > 0:
+                self._bg_cv.wait(timeout=0.05)
+            out = list(self._completed_unpins)
+            self._completed_unpins.clear()
+            return out
 
     def archive_victim_from_kv_cache(
         self,
@@ -2471,8 +2859,8 @@ class WindowedExpFieldL1EvictionArchiver:
         rope_theta: float = 1000000.0,
         segment_tokens_override: int | None = None,
     ) -> ArchivedWindowedWeightEntry | None:
-        import time as _time
-
+        if self.async_background:
+            self.flush_background_archives()
         k_str = str(key)
         with self._lock:
             if k_str in self._store:
@@ -2480,36 +2868,17 @@ class WindowedExpFieldL1EvictionArchiver:
             if int(num_tokens) < self.min_archive_tokens:
                 return None
 
-        pools: list[MultiSlotWindowedExpFieldPool] | None = getattr(model, "_windowed_exp_field_pools", None)
-        if not pools:
-            raise RuntimeError("WindowedExpFieldL1EvictionArchiver requires windowed_exp_field_mode=True on model")
-        inv_freq = pools[0].inv_freq
-        max_win_cap = int(pools[0].max_windows)
-        max_m_cap = int(pools[0].cap_m)
-
-        body_est = max(1, int(num_tokens) - self.sink_tokens)
-        eff_win_sz = max(int(self.window_size), (body_est + max_win_cap - 1) // max_win_cap)
-        n_win_est = max(1, (body_est + eff_win_sz - 1) // eff_win_sz)
-        eff_neurons = min(int(self.neurons_per_window_head), max_m_cap // n_win_est)
-
         if kv_cache.is_cuda:
             torch.cuda.synchronize(kv_cache.device)
-        t0 = _time.perf_counter()
-        receipt = compile_paged_l1_kv_to_windowed_exp_field(
-            kv_cache,
-            block_ids,
-            int(num_tokens),
+        receipt, dt = self._compile_job_receipt(
+            kv_cache=kv_cache,
+            block_ids=block_ids,
+            num_tokens=int(num_tokens),
+            model=model,
             num_q_heads=int(num_q_heads),
-            inv_freq=inv_freq,
-            sink_tokens=self.sink_tokens,
-            window_size=eff_win_sz,
-            neurons_per_window_head=eff_neurons,
-            polish_steps=self.polish_steps,
-            use_omp=self.use_omp,
         )
         if kv_cache.is_cuda:
             torch.cuda.synchronize(kv_cache.device)
-        dt = _time.perf_counter() - t0
 
         pt_tup = tuple(int(t) for t in prefix_tokens[: int(num_tokens)])
         with self._lock:
@@ -2525,7 +2894,6 @@ class WindowedExpFieldL1EvictionArchiver:
                 slot_id = self._free_l0_slots.pop(0)
                 load_windowed_receipt_into_slot(model, slot_id, receipt)
                 self._l0_lru_slots[slot_id] = k_str
-                # Only keep CPU backup if total entries might exceed GPU L0 slots; otherwise 0.0 GiB Host RAM!
                 cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu") if self.max_l2_entries > self.max_l0_slots else None
                 del receipt
             else:
@@ -2617,6 +2985,41 @@ class WindowedExpFieldL1EvictionArchiver:
             if on_slot_bound_fn is not None:
                 on_slot_bound_fn(s_id, list(best_entry.prefix_tokens))
             return list(prompt_tokens[best_entry.num_tokens :]), int(s_id)
+
+    def force_promote_key_to_slot(
+        self,
+        key: str,
+        *,
+        slot_id: int,
+        evicted_slot_id: int,
+        model: nn.Module,
+        new_c_max: int = 0,
+    ) -> bool:
+        """Deterministic TP worker mirror for CPU L2 -> GPU L0 pure-weight wakeup orchestrated by Rank 0."""
+        if self.async_background:
+            self.flush_background_archives()
+        with self._lock:
+            entry = self._store.get(str(key))
+            if entry is None or entry.cpu_backup is None:
+                return False
+            s_id = int(slot_id)
+            ev_s = int(evicted_slot_id)
+            if ev_s > 0:
+                old_k = self._l0_lru_slots.pop(ev_s, None)
+                if old_k is not None and old_k in self._store:
+                    self._store[old_k].l0_slot_id = 0
+            if s_id in self._free_l0_slots:
+                self._free_l0_slots.remove(s_id)
+            dev = next(model.parameters()).device
+            gpu_rec = _move_windowed_receipt_to_device(entry.cpu_backup, dev)
+            load_windowed_receipt_into_slot(model, s_id, gpu_rec)
+            del gpu_rec
+            entry.l0_slot_id = s_id
+            self._l0_lru_slots[s_id] = entry.key
+            self._l0_lru_slots.move_to_end(s_id)
+            self._store.move_to_end(entry.key)
+            self.stats["l2_to_l0_wakeups"] = int(self.stats["l2_to_l0_wakeups"]) + 1
+            return True
 
 
 __all__ = [

@@ -29,9 +29,13 @@ def _engine_core_worker_main(
 
             kw = dict(engine_kwargs or {})
             model_path = kw.pop("model_path")
+            use_win_exp = bool(kw.get("windowed_exp_field_mode", False))
             eng = LLMEngine(model_path, **kw)
             if archiver_kwargs:
-                eng.enable_l1_eviction_latent_archiver(**archiver_kwargs)
+                if use_win_exp:
+                    eng.enable_l1_eviction_windowed_exp_field_archiver(**archiver_kwargs)
+                else:
+                    eng.enable_l1_eviction_latent_archiver(**archiver_kwargs)
         resp_q.put(("READY", None))
     except Exception:
         resp_q.put(("INIT_ERR", traceback.format_exc()))

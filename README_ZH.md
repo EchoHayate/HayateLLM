@@ -139,11 +139,13 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 pip install -e .
 
 # 1. 启动前后端分离多进程 OpenAI HTTP/SSE 流式服务（自动开启高水位后台零停顿 L1->L2->L0 驱逐归档）
-hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver
+# 1. 启动多进程分离 OpenAI 兼容 HTTP/SSE 服务（加 --windowed-pure-weight 开启 v0.4 零目录纯权重 + 0ms 后台异步归档）
+hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver --windowed-pure-weight
 
-# 2. 运行三合一离线演示（基础并发生成 | JSON Schema 位掩码 + 投机解码 | 自动 L1->L2->L0 驱逐归档唤醒）
+# 2. 运行四合一离线演示（基础生成 | JSON Schema 位掩码 + 投机 | v0.4 按窗口纯权重自动归档 | 薄目录归档）
 python example.py --model Qwen/Qwen3-8B --demo basic
 python example.py --model Qwen/Qwen3-8B --demo json-speculative
+python example.py --model Qwen/Qwen3-8B --demo windowed-pure-weight
 python example.py --model Qwen/Qwen3-8B --demo latent-archive
 ```
 
@@ -165,7 +167,8 @@ python example.py --model Qwen/Qwen3-8B --demo latent-archive
 [分页薄目录与流式增量更新](tinyvllm/lora/latent_index_weight_cache.py) ·
 [分级缓存与前瞻换页](tinyvllm/lora/hierarchical_cache.py) ·
 [研究演进全档案 (Stages 1–12)](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) ·
-[引擎对决、守门员与无损延时全记录 (Stages 13–26)](docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md)
+[引擎对决与守门员记录 (Stages 13–28)](docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md) ·
+[v0.4 按窗口纯权重演进与严苛审计 (Stages 29–35)](docs/research_chronicle/2026-12-28-stages-29-to-35-pure-weight-windowed-exp-field-chronicle.md)
 
 ---
 

@@ -1052,6 +1052,8 @@ class CppFastDecodeEngine:
         )
 
         while not self.core.is_finished():
+            if archiver is not None:
+                self._reap_and_trigger_background_archives(force_flush_if_tight=True)
             if self.core.should_schedule_prefill():
                 t0 = perf_counter()
                 pref_toks = self._execute_prefill_step()

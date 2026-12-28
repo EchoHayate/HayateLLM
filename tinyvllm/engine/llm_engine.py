@@ -4366,8 +4366,10 @@ class LLMEngine:
         sink_tokens: int = 4,
         window_size: int = 2000,
         neurons_per_window_head: int = 384,
-        polish_steps: int = 6,
+        polish_steps: int = 8,
         use_omp: bool = True,
+        adaptive_head_ratios: bool = True,
+        async_background: bool = False,
         min_reuse_hits: int = 1,
         high_watermark_ratio: float = 0.65,
     ):
@@ -4389,10 +4391,30 @@ class LLMEngine:
             neurons_per_window_head=neurons_per_window_head,
             polish_steps=polish_steps,
             use_omp=use_omp,
+            adaptive_head_ratios=adaptive_head_ratios,
+            async_background=async_background,
             min_reuse_hits=min_reuse_hits,
             high_watermark_ratio=high_watermark_ratio,
         )
         self.l1_eviction_archiver = archiver
+        self.model_runner._tp_local_archiver = archiver
+        if self.model_runner.world_size > 1:
+            self.model_runner.call(
+                "init_tp_local_windowed_l1_archiver",
+                int(max_slots),
+                int(l2_cap),
+                int(min_archive_tokens),
+                int(keep_tail_tokens),
+                int(sink_tokens),
+                int(window_size),
+                int(neurons_per_window_head),
+                int(polish_steps),
+                bool(use_omp),
+                bool(adaptive_head_ratios),
+                bool(async_background),
+                int(min_reuse_hits),
+                float(high_watermark_ratio),
+            )
         if getattr(self, "cpp_fast_engine", None) is not None:
             self.cpp_fast_engine.core.set_auto_archive_policy(
                 True,

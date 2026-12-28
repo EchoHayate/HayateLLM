@@ -7,11 +7,14 @@ Usage:
   # 2. Structured JSON Schema bitmask decoding + C++17 N-Gram speculative decoding
   python example.py --model Qwen/Qwen3-8B --demo json-speculative
 
-  # 3. Zero-forward L1 -> L2 -> L0 latent-directory weight archival for long contexts
+  # 3. v0.4 Windowed Exponential Pure-Weight L1 -> L0 auto-archival (Zero SVD, Zero Token Directory)
+  python example.py --model Qwen/Qwen3-8B --demo windowed-pure-weight
+
+  # 4. Zero-forward L1 -> L2 -> L0 paged latent-directory archival
   python example.py --model Qwen/Qwen3-8B --demo latent-archive
 
-  # Or launch the detached multi-process OpenAI-compatible HTTP/SSE server:
-  hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver
+  # Or launch the detached multi-process OpenAI-compatible HTTP/SSE server (v0.4 pure-weight mode):
+  hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver --windowed-pure-weight
 """
 
 from __future__ import annotations
@@ -168,6 +171,65 @@ def run_latent_archive_demo(model_path: str, tp_size: int) -> None:
     llm.exit()
 
 
+def run_windowed_pure_weight_demo(model_path: str, tp_size: int) -> None:
+    from transformers import AutoTokenizer
+    from tinyvllm import LLM, SamplingParams
+
+    tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
+    llm = LLM(
+        model_path,
+        tensor_parallel_size=tp_size,
+        max_model_len=8192,
+        max_kvcache_blocks=28,
+        enforce_eager=False,
+        cpp_fast_scheduler=True,
+        latent_dir_max_slots=8,
+        windowed_exp_field_mode=True,
+        windowed_exp_field_max_windows=8,
+        windowed_exp_field_neurons_per_slot_head=3072,
+    )
+    archiver = llm.enable_l1_eviction_windowed_exp_field_archiver(
+        min_archive_tokens=1024,
+        keep_tail_tokens=32,
+        window_size=1500,
+        neurons_per_window_head=384,
+        use_omp=True,
+        adaptive_head_ratios=True,
+        async_background=True,
+    )
+
+    doc_a = (
+        "SYSTEM SPECIFICATION MANUAL A:\n"
+        + "\n".join(
+            f"Section {i}: Module M-{100+i} enforces retry cap {3 + (i % 5)} and timeout {120 + i * 10} ms."
+            for i in range(220)
+        )
+        + "\nCRITICAL OVERRIDE: Module M-142 uses emergency authorization code 'HAYATE-7741-OMEGA'.\n"
+    )
+    doc_b = (
+        "NETWORK TOPOLOGY MANUAL B:\n"
+        + "\n".join(
+            f"Switch S-{200+i} routes VLAN {10 + (i % 9)} over port {i % 48} at 400Gbps."
+            for i in range(240)
+        )
+    )
+    _ = llm.generate(
+        [_format_chat(tokenizer, doc_a + "\nQuestion: What is the timeout of Module M-105?")],
+        SamplingParams(temperature=0.0, max_tokens=32),
+    )
+    _ = llm.generate(
+        [_format_chat(tokenizer, doc_b + "\nQuestion: Which VLAN does Switch S-205 route?")],
+        SamplingParams(temperature=0.0, max_tokens=32),
+    )
+    archiver.flush_background_archives()
+
+    p2 = _format_chat(tokenizer, doc_a + "\nQuestion: What is the emergency authorization code for Module M-142?")
+    out = llm.generate([p2], SamplingParams(temperature=0.0, max_tokens=48))
+    print(f"\n[Pure-Weight Archived={archiver.stats['l1_eviction_archives']}, L0 Direct Hits={archiver.stats['l0_direct_hits']}]")
+    print(f"[Output] -> {out[0]['text'].strip()}")
+    llm.exit()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="HayateLLM Quickstart Demo")
     parser.add_argument("--model", type=str, default="Qwen/Qwen3-8B", help="Model path or HuggingFace repo ID")
@@ -176,7 +238,7 @@ def main() -> None:
         "--demo",
         type=str,
         default="basic",
-        choices=["basic", "json-speculative", "latent-archive"],
+        choices=["basic", "json-speculative", "windowed-pure-weight", "latent-archive"],
     )
     args = parser.parse_args()
 
@@ -184,6 +246,8 @@ def main() -> None:
         run_basic_demo(args.model, args.tensor_parallel_size)
     elif args.demo == "json-speculative":
         run_json_and_speculative_demo(args.model, args.tensor_parallel_size)
+    elif args.demo == "windowed-pure-weight":
+        run_windowed_pure_weight_demo(args.model, args.tensor_parallel_size)
     elif args.demo == "latent-archive":
         run_latent_archive_demo(args.model, args.tensor_parallel_size)
 

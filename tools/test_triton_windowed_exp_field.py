@@ -337,6 +337,110 @@ class TestTritonWindowedExpField(unittest.TestCase):
         self.assertEqual(rew_b, [777])
         self.assertEqual(arch.stats["l2_to_l0_wakeups"], 1)
 
+    def test_piggyback_prefill_true_q_sketch_and_async_bg_tp_wakeup(self) -> None:
+        from pathlib import Path
+        from torch import nn
+        from tinyvllm.layers.attention import Attention
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            WindowedExpFieldL1EvictionArchiver,
+            install_windowed_exp_field_pools,
+        )
+        from tinyvllm.utils.context import reset_context, set_context
+
+        torch.manual_seed(606)
+        d = 128
+
+        class _ToyModel(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.attn0 = Attention(num_heads=8, head_dim=d, scale=1.0 / math.sqrt(float(d)), num_kv_heads=2)
+                self.p = nn.Parameter(torch.zeros(1))
+
+        m0 = _ToyModel()
+        m1 = _ToyModel()
+        p0 = install_windowed_exp_field_pools(m0, max_slots=1, max_windows_per_slot=4, max_neurons_per_slot_head=96)[0]
+        p1 = install_windowed_exp_field_pools(m1, max_slots=1, max_windows_per_slot=4, max_neurons_per_slot_head=96)[0]
+
+        # Bind `[num_blocks=4, spb=4, H_q=8, D=128]` for block_size=64 -> stride=16!
+        q_sk = torch.zeros(4, 4, 8, d, dtype=torch.float16)
+        p0.bind_paged_q_sketch(q_sk, block_size=64)
+        p1.bind_paged_q_sketch(q_sk.clone(), block_size=64)
+
+        # Simulate L1 Prefill with anisotropic `W_Q + q_norm` (`12x` channel outlier on first 8 dims!)
+        n_tok = 160
+        q_raw = torch.randn(n_tok, 8, d, dtype=torch.bfloat16) * 0.3
+        q_raw[:, :, :8] *= 12.0
+        # Physical blocks `[2, 0, 3]` (`192` slots)
+        slot_map = torch.tensor([2 * 64 + i if i < 64 else (0 * 64 + (i - 64) if i < 128 else 3 * 64 + (i - 128)) for i in range(n_tok)], dtype=torch.int32)
+        set_context(True, slot_mapping=slot_map, latent_dir_has_active=False)
+        try:
+            p0.record_prefill_pre_rope_q(q_raw.view(n_tok, -1))
+            p1.record_prefill_pre_rope_q(q_raw.view(n_tok, -1))
+        finally:
+            reset_context()
+
+        # Verify strided positions `0, 16, 32, ...` landed in physical blocks `2, 0, 3`!
+        self.assertTrue(torch.allclose(q_sk[2, 0].float(), q_raw[0].float(), atol=5e-2))
+        self.assertTrue(torch.allclose(q_sk[0, 1].float(), q_raw[80].float(), atol=5e-2))
+        self.assertTrue(torch.allclose(q_sk[3, 1].float(), q_raw[144].float(), atol=5e-2))
+
+        kv_cache = torch.randn(2, 1, 4, 64, 2, d, dtype=torch.bfloat16) * 0.4
+        arch0 = WindowedExpFieldL1EvictionArchiver(
+            max_l0_slots=1,
+            max_l2_entries=2,
+            min_archive_tokens=64,
+            keep_tail_tokens=8,
+            sink_tokens=4,
+            window_size=75,
+            neurons_per_window_head=28,
+            polish_steps=3,
+            use_omp=True,
+            adaptive_head_ratios=True,
+            async_background=True,
+        )
+        arch1 = WindowedExpFieldL1EvictionArchiver(
+            max_l0_slots=1,
+            max_l2_entries=2,
+            min_archive_tokens=64,
+            keep_tail_tokens=8,
+            sink_tokens=4,
+            window_size=75,
+            neurons_per_window_head=28,
+            polish_steps=3,
+            use_omp=True,
+            adaptive_head_ratios=True,
+            async_background=True,
+        )
+        pref_1 = list(range(100, 100 + n_tok))
+        pref_2 = list(range(500, 500 + 128))
+        arch0.submit_async_background_victim(key="u1", prefix_tokens=pref_1, block_ids=[2, 0, 3], num_tokens=n_tok, kv_cache=kv_cache, model=m0, num_q_heads=8)
+        arch1.submit_async_background_victim(key="u1", prefix_tokens=pref_1, block_ids=[2, 0, 3], num_tokens=n_tok, kv_cache=kv_cache, model=m1, num_q_heads=8)
+        arch0.submit_async_background_victim(key="u2", prefix_tokens=pref_2, block_ids=[1, 2], num_tokens=128, kv_cache=kv_cache, model=m0, num_q_heads=8)
+        arch1.submit_async_background_victim(key="u2", prefix_tokens=pref_2, block_ids=[1, 2], num_tokens=128, kv_cache=kv_cache, model=m1, num_q_heads=8)
+
+        unp0 = arch0.flush_background_archives()
+        _ = arch1.flush_background_archives()
+        self.assertEqual(len(unp0), 2)
+        self.assertEqual(arch0.stats["async_bg_archives"], 2)
+        self.assertEqual(arch0._store["u1"].l0_slot_id, 1)
+        self.assertEqual(arch0._store["u2"].l0_slot_id, 0)
+
+        # Promote `u2` on Rank 0 and mirror via `force_promote_key_to_slot` on Rank 1!
+        ev_box = [0]
+        rew2, s2 = arch0.match_and_promote_if_needed(
+            pref_2 + [42], model=m0, on_slot_evicted_fn=lambda old_s: ev_box.__setitem__(0, old_s)
+        )
+        self.assertEqual(s2, 1)
+        self.assertEqual(rew2, [42])
+        ok_tp = arch1.force_promote_key_to_slot("u2", slot_id=s2, evicted_slot_id=ev_box[0], model=m1)
+        self.assertTrue(ok_tp)
+        self.assertEqual(arch1._store["u2"].l0_slot_id, 1)
+
+        # Verify CLI entrypoints expose `--windowed-pure-weight` & `windowed-pure-weight` demo
+        repo_root = Path(__file__).resolve().parents[1]
+        self.assertIn("--windowed-pure-weight", (repo_root / "tinyvllm/entrypoints/openai_server.py").read_text("utf-8"))
+        self.assertIn("windowed-pure-weight", (repo_root / "example.py").read_text("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

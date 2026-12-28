@@ -139,12 +139,13 @@ We explicitly benchmark regimes designed to **penalize** `HayateLLM` against `vL
 pip install -e .
 
 # 1. Launch Detached Multi-Process OpenAI-Compatible HTTP/SSE Server
-#    (Automatically enables background zero-stall L1 -> L2 -> L0 eviction archival)
-hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver
+#    (Add --windowed-pure-weight for v0.4 Zero-SVD, Zero-Directory Pure-Weight Pool + 0ms Async BG Archival)
+hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver --windowed-pure-weight
 
-# 2. Run Offline Demos (Basic Philox CUDA Graph | JSON Schema + Speculative | Auto L1->L2->L0 Archive)
+# 2. Run Offline Demos (Basic | JSON Schema + Speculative | v0.4 Windowed Pure-Weight | Thin-Dir Archive)
 python example.py --model Qwen/Qwen3-8B --demo basic
 python example.py --model Qwen/Qwen3-8B --demo json-speculative
+python example.py --model Qwen/Qwen3-8B --demo windowed-pure-weight
 python example.py --model Qwen/Qwen3-8B --demo latent-archive
 ```
 
@@ -184,7 +185,7 @@ python example.py --model Qwen/Qwen3-8B --demo latent-archive
 | [`tinyvllm/entrypoints/`](tinyvllm/entrypoints/openai_server.py) | Zero-dependency OpenAI-compatible `/v1/chat/completions` & `/v1/completions` async HTTP/SSE server (`hayate-serve`) |
 | [`experiments/hierarchical_cache_bench/`](experiments/hierarchical_cache_bench/) | Full-80GB saturation, 3-model co-location, `HiCache`/`CPU-offload` adversarial suite, `LongBench`/`LongMemEval` benchmarks |
 | [`artifacts/hierarchical_cache_v1/`](artifacts/hierarchical_cache_v1/) | Raw JSON benchmark receipts across `1×–4× A100 80GB` |
-| [`docs/research_chronicle/`](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) | Complete experiment chronicles: [Stages 1–12](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) · [Stages 13–26 (Engine Showdown, Gatekeeper, Lossless & Latency)](docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md) |
+| [`docs/research_chronicle/`](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) | Complete experiment chronicles: [Stages 1–12](docs/research_chronicle/2026-12-09-thought-evolution-and-continuation-handoff.md) · [Stages 13–28](docs/research_chronicle/2026-12-18-stages-13-to-26-engine-showdown-gatekeeper-and-lossless-chronicle.md) · [Stages 29–35 (v0.4 Windowed Pure-Weight)](docs/research_chronicle/2026-12-28-stages-29-to-35-pure-weight-windowed-exp-field-chronicle.md) |
 
 ## License
 
