@@ -269,7 +269,9 @@ def main() -> None:
         help="Enable unified 2-Hit Thin-Dir SVD -> Hot O(W) Pure-Weight automatic promotion in a single engine instance",
     )
     parser.add_argument("--promote-pure-weight-hits", type=int, default=8)
-    parser.add_argument("--l3-cache-dir", default=None, help="Optional NVMe directory for SHA256-verified L3 pure-weight persistence")
+    parser.add_argument("--l3-cache-dir", default=None, help="Optional NVMe directory for SHA256-verified L3 persistence")
+    parser.add_argument("--kv-cache-dtype", default="auto", choices=["auto", "bf16", "fp16", "fp8"])
+    parser.add_argument("--max-l2-gb", type=float, default=0.0, help="Optional byte cap (GiB) on pinned DRAM L2 before spilling to L3 NVMe")
     parser.add_argument("--windowed-max-windows", type=int, default=12)
     parser.add_argument("--windowed-neurons-per-slot-head", type=int, default=4608)
     parser.add_argument("--multiprocess-engine", action="store_true")
@@ -283,6 +285,7 @@ def main() -> None:
         tensor_parallel_size=args.tensor_parallel_size,
         gpu_memory_utilization=args.gpu_memory_utilization,
         cpp_fast_scheduler=True,
+        kv_cache_dtype=str(args.kv_cache_dtype),
         chunked_prefill_size=max(0, int(args.chunked_prefill_size)),
         latent_dir_max_slots=args.latent_slots,
         latent_dir_layer_group_size=4,
@@ -320,6 +323,8 @@ def main() -> None:
                 high_watermark_ratio=0.70,
                 adaptive_svd_gate=True,
                 enable_kl_circuit_breaker=True,
+                max_l2_bytes=int(args.max_l2_gb * (1024 ** 3)) if args.max_l2_gb > 0 else 0,
+                l3_cache_dir=args.l3_cache_dir,
             )
     else:
         arch_kw = None

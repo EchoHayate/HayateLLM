@@ -38,6 +38,9 @@ except ImportError:  # pragma: no cover - CPU / macOS fallback
     _cuda_flash_attn_with_kvcache = None
     _HAS_FLASH_ATTN = False
 
+_FP8_E4M3_DTYPE = getattr(torch, "float8_e4m3fn", None)
+_FP8_DECODE_SCRATCH_CACHE: dict[tuple, tuple[torch.Tensor, torch.Tensor]] = {}
+
 
 def _repeat_kv_heads(kv: torch.Tensor, num_q_heads: int) -> torch.Tensor:
     # kv: [T, H_kv, D] -> [T, H_q, D]
@@ -77,13 +80,17 @@ def _cpu_or_sdpa_varlen_attn(
             # Note: in HayateFastSchedulerCore with prefix cache, cu_seqlens_k[b+1] - cu_seqlens_k[b] == sk
             row_bt = block_table[b]
             valid_blks = row_bt[row_bt >= 0].to(torch.long)
-            k_seq = k.index_select(0, valid_blks).reshape(-1, k.shape[2], h_dim)[:sk]
-            v_seq = v.index_select(0, valid_blks).reshape(-1, v.shape[2], h_dim)[:sk]
+            if _FP8_E4M3_DTYPE is not None and k.dtype == _FP8_E4M3_DTYPE:
+                k_seq = k.view(torch.uint8).index_select(0, valid_blks).view(k.dtype).to(q.dtype).reshape(-1, k.shape[2], h_dim)[:sk]
+                v_seq = v.view(torch.uint8).index_select(0, valid_blks).view(v.dtype).to(q.dtype).reshape(-1, v.shape[2], h_dim)[:sk]
+            else:
+                k_seq = k.index_select(0, valid_blks).reshape(-1, k.shape[2], h_dim)[:sk]
+                v_seq = v.index_select(0, valid_blks).reshape(-1, v.shape[2], h_dim)[:sk]
         else:
             ks = int(cu_seqlens_k[b].item())
             ke = int(cu_seqlens_k[b + 1].item())
-            k_seq = k[ks:ke]
-            v_seq = v[ks:ke]
+            k_seq = k[ks:ke].to(q.dtype) if (_FP8_E4M3_DTYPE is not None and k.dtype == _FP8_E4M3_DTYPE) else k[ks:ke]
+            v_seq = v[ks:ke].to(q.dtype) if (_FP8_E4M3_DTYPE is not None and v.dtype == _FP8_E4M3_DTYPE) else v[ks:ke]
             sk = ke - ks
 
         if lse_out is None and q.is_cuda and (not causal or sq == sk):
@@ -138,8 +145,12 @@ def _cpu_or_sdpa_decode_with_kvcache(
         max_blks = int(block_table.shape[1])
         max_t = max_blks * bs_blk
         safe_bt = block_table.clamp(min=0).to(torch.long)
-        k_g = k_cache.index_select(0, safe_bt.reshape(-1)).view(bsz, max_t, int(k_cache.shape[2]), h_dim)
-        v_g = v_cache.index_select(0, safe_bt.reshape(-1)).view(bsz, max_t, int(v_cache.shape[2]), h_dim)
+        if _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE:
+            k_g = k_cache.view(torch.uint8).index_select(0, safe_bt.reshape(-1)).view(k_cache.dtype).to(q.dtype).view(bsz, max_t, int(k_cache.shape[2]), h_dim)
+            v_g = v_cache.view(torch.uint8).index_select(0, safe_bt.reshape(-1)).view(v_cache.dtype).to(q.dtype).view(bsz, max_t, int(v_cache.shape[2]), h_dim)
+        else:
+            k_g = k_cache.index_select(0, safe_bt.reshape(-1)).view(bsz, max_t, int(k_cache.shape[2]), h_dim)
+            v_g = v_cache.index_select(0, safe_bt.reshape(-1)).view(bsz, max_t, int(v_cache.shape[2]), h_dim)
         gqa = max(1, n_q // int(k_cache.shape[2]))
         if gqa > 1:
             k_g = k_g.repeat_interleave(gqa, dim=2)
@@ -186,11 +197,15 @@ def _cpu_or_sdpa_decode_with_kvcache(
             valid_blks = row_bt[row_bt >= 0].to(torch.long)
             n_need = (sk + int(k_cache.shape[1]) - 1) // int(k_cache.shape[1])
             valid_blks = valid_blks[:n_need]
-            k_seq = k_cache.index_select(0, valid_blks).reshape(-1, k_cache.shape[2], h_dim)[:sk]
-            v_seq = v_cache.index_select(0, valid_blks).reshape(-1, v_cache.shape[2], h_dim)[:sk]
+            if _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE:
+                k_seq = k_cache.view(torch.uint8).index_select(0, valid_blks).view(k_cache.dtype).to(q.dtype).reshape(-1, k_cache.shape[2], h_dim)[:sk]
+                v_seq = v_cache.view(torch.uint8).index_select(0, valid_blks).view(v_cache.dtype).to(q.dtype).reshape(-1, v_cache.shape[2], h_dim)[:sk]
+            else:
+                k_seq = k_cache.index_select(0, valid_blks).reshape(-1, k_cache.shape[2], h_dim)[:sk]
+                v_seq = v_cache.index_select(0, valid_blks).reshape(-1, v_cache.shape[2], h_dim)[:sk]
         else:
-            k_seq = k_cache[b, :sk]
-            v_seq = v_cache[b, :sk]
+            k_seq = k_cache[b, :sk].to(q.dtype) if (_FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE) else k_cache[b, :sk]
+            v_seq = v_cache[b, :sk].to(q.dtype) if (_FP8_E4M3_DTYPE is not None and v_cache.dtype == _FP8_E4M3_DTYPE) else v_cache[b, :sk]
 
         qb = q[b].permute(1, 0, 2).float()  # [H_q, sq, D]
         kb = _repeat_kv_heads(k_seq, n_q).permute(1, 0, 2).float()
@@ -212,6 +227,521 @@ def _cpu_or_sdpa_decode_with_kvcache(
     return out
 
 
+@triton.jit
+def _encode_f32_to_fp8_e4m3_u8(val_f32):
+    xc = tl.minimum(tl.maximum(val_f32, -448.0), 448.0)
+    bits = xc.to(tl.int32, bitcast=True)
+    sign = (bits >> 24) & 0x80
+    abs_f = tl.abs(xc)
+    u_sub_carry = tl.minimum(tl.maximum(tl.floor(abs_f * 512.0 + 0.5).to(tl.int32), 0), 8)
+    abs_bits = abs_f.to(tl.int32, bitcast=True) + (1 << 19)
+    exp_f = ((abs_bits >> 23) & 0xFF) - 120
+    m_n = (abs_bits >> 20) & 0x07
+    overflow = exp_f > 15
+    exp_c = tl.minimum(tl.maximum(exp_f, 1), 15)
+    m_c = tl.where(overflow | ((exp_c == 15) & (m_n == 7)), 6, m_n)
+    u_norm = sign | (exp_c << 3) | m_c
+    return tl.where(abs_f < 0.015625, sign | u_sub_carry, u_norm).to(tl.uint8)
+
+
+@triton.jit
+def _decode_fp8_e4m3_u8_to_f32(b_u8):
+    u = b_u8.to(tl.uint32)
+    sign = (u & 0x80) << 24
+    exp = (u >> 3) & 0x0F
+    mant = u & 0x07
+    norm_bits = sign | ((exp + 120) << 23) | (mant << 20)
+    val_norm = norm_bits.to(tl.float32, bitcast=True)
+    val_sub = tl.where((u & 0x80) != 0, -1.0, 1.0) * (mant.to(tl.float32) * (1.0 / 512.0))
+    return tl.where(exp > 0, val_norm, val_sub)
+
+
+@triton.jit
+def _store_kvcache_fp8_e4m3_kernel(
+    key_ptr,
+    key_stride,
+    value_ptr,
+    value_stride,
+    k_u8_cache_ptr,
+    v_u8_cache_ptr,
+    slot_mapping_ptr,
+    D: tl.constexpr,
+):
+    idx = tl.program_id(0)
+    slot = tl.load(slot_mapping_ptr + idx).to(tl.int64)
+    if slot == -1:
+        return
+    offs = tl.arange(0, D)
+    k_val = tl.load(key_ptr + idx * key_stride + offs).to(tl.float32)
+    v_val = tl.load(value_ptr + idx * value_stride + offs).to(tl.float32)
+    dst = slot * D + offs
+    tl.store(k_u8_cache_ptr + dst, _encode_f32_to_fp8_e4m3_u8(k_val))
+    tl.store(v_u8_cache_ptr + dst, _encode_f32_to_fp8_e4m3_u8(v_val))
+
+
+@triton.jit
+def _paged_fp8_varlen_prefill_kernel(
+    q_ptr,
+    k_u8_ptr,
+    v_u8_ptr,
+    cu_q_ptr,
+    cu_k_ptr,
+    bt_ptr,
+    out_ptr,
+    lse_ptr,
+    scale,
+    stride_qt,
+    stride_qh,
+    stride_kb,
+    stride_kt,
+    stride_kh,
+    stride_bt_b,
+    stride_ot,
+    stride_oh,
+    stride_lse_h,
+    H_Q: tl.constexpr,
+    G: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    BLOCK_SIZE: tl.constexpr,
+    BLOCK_M: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+    CAUSAL: tl.constexpr,
+    WRITE_LSE: tl.constexpr,
+    ALIGNED_BLK: tl.constexpr,
+    IS_FP8: tl.constexpr = True,
+    PAGED: tl.constexpr = True,
+):
+    pid_m = tl.program_id(0)
+    pid_bh = tl.program_id(1)
+    b_idx = pid_bh // H_Q
+    hq_idx = pid_bh % H_Q
+    hkv_idx = hq_idx // G
+
+    q_start = tl.load(cu_q_ptr + b_idx).to(tl.int64)
+    q_end = tl.load(cu_q_ptr + b_idx + 1).to(tl.int64)
+    sq = q_end - q_start
+    m0 = pid_m * BLOCK_M
+    if m0 >= sq:
+        return
+
+    k_start = tl.load(cu_k_ptr + b_idx).to(tl.int64)
+    sk = tl.load(cu_k_ptr + b_idx + 1).to(tl.int64) - k_start
+    m_offs = m0 + tl.arange(0, BLOCK_M)
+    m_mask = m_offs < sq
+    d_offs = tl.arange(0, HEAD_DIM)
+
+    out_ptrs = out_ptr + (q_start + m_offs[:, None]) * stride_ot + hq_idx * stride_oh + d_offs[None, :]
+    if sk <= 0:
+        tl.store(out_ptrs, tl.zeros((BLOCK_M, HEAD_DIM), dtype=q_ptr.dtype.element_ty), mask=m_mask[:, None])
+        if WRITE_LSE:
+            tl.store(lse_ptr + hq_idx * stride_lse_h + q_start + m_offs, tl.full((BLOCK_M,), float("-inf"), dtype=tl.float32), mask=m_mask)
+        return
+
+    q_ptrs = q_ptr + (q_start + m_offs[:, None]) * stride_qt + hq_idx * stride_qh + d_offs[None, :]
+    q_tile = tl.load(q_ptrs, mask=m_mask[:, None], other=0.0)
+
+    causal_off = sk - sq
+    k_limit = sk
+    if CAUSAL:
+        max_m_valid = tl.minimum(sq - 1, m0 + BLOCK_M - 1)
+        k_limit = tl.minimum(sk, causal_off + max_m_valid + 1)
+
+    m_i = tl.full((BLOCK_M,), -1.0e30, dtype=tl.float32)
+    l_i = tl.zeros((BLOCK_M,), dtype=tl.float32)
+    acc = tl.zeros((BLOCK_M, HEAD_DIM), dtype=tl.float32)
+
+    n_offs_base = tl.arange(0, BLOCK_N)
+    for n0 in range(0, k_limit, BLOCK_N):
+        n_offs = n0 + n_offs_base
+        n_valid = n_offs < sk
+        if PAGED:
+            if ALIGNED_BLK:
+                phys_b = tl.load(bt_ptr + b_idx * stride_bt_b + (n0 // BLOCK_SIZE)).to(tl.int64)
+                in_b = (n0 % BLOCK_SIZE) + n_offs_base
+                kv_base = phys_b * stride_kb + in_b[:, None] * stride_kt + hkv_idx * stride_kh + d_offs[None, :]
+            else:
+                l_blks = n_offs // BLOCK_SIZE
+                in_b = n_offs % BLOCK_SIZE
+                phys_b = tl.load(bt_ptr + b_idx * stride_bt_b + l_blks, mask=n_valid, other=0).to(tl.int64)
+                kv_base = phys_b[:, None] * stride_kb + in_b[:, None] * stride_kt + hkv_idx * stride_kh + d_offs[None, :]
+        else:
+            kv_base = (k_start + n_offs[:, None]) * stride_kt + hkv_idx * stride_kh + d_offs[None, :]
+
+        if IS_FP8:
+            k_u8 = tl.load(k_u8_ptr + kv_base, mask=n_valid[:, None], other=0)
+            k_tile = _decode_fp8_e4m3_u8_to_f32(k_u8).to(q_tile.dtype)
+        else:
+            k_tile = tl.load(k_u8_ptr + kv_base, mask=n_valid[:, None], other=0.0).to(q_tile.dtype)
+
+        qk = tl.dot(q_tile, tl.trans(k_tile)) * scale
+        if CAUSAL:
+            valid_mask = n_valid[None, :] & (n_offs[None, :] <= (causal_off + m_offs[:, None]))
+        else:
+            valid_mask = n_valid[None, :]
+        qk = tl.where(valid_mask, qk, -1.0e30)
+
+        row_max = tl.max(qk, axis=1)
+        m_ij = tl.maximum(m_i, row_max)
+        m_safe = tl.where(m_ij > -1.0e20, m_ij, 0.0)
+        p = tl.where(valid_mask, tl.exp(qk - m_safe[:, None]), 0.0)
+        alpha = tl.where(m_i > -1.0e20, tl.exp(m_i - m_safe), 0.0)
+
+        if IS_FP8:
+            v_u8 = tl.load(v_u8_ptr + kv_base, mask=n_valid[:, None], other=0)
+            v_tile = _decode_fp8_e4m3_u8_to_f32(v_u8).to(q_tile.dtype)
+        else:
+            v_tile = tl.load(v_u8_ptr + kv_base, mask=n_valid[:, None], other=0.0).to(q_tile.dtype)
+
+        l_i = l_i * alpha + tl.sum(p, axis=1)
+        acc = acc * alpha[:, None] + tl.dot(p.to(q_tile.dtype), v_tile)
+        m_i = m_ij
+
+    has_any = l_i > 0.0
+    out_f = tl.where(has_any[:, None], acc / tl.maximum(l_i[:, None], 1.0e-12), 0.0)
+    tl.store(out_ptrs, out_f.to(q_ptr.dtype.element_ty), mask=m_mask[:, None])
+    if WRITE_LSE:
+        lse_val = tl.where(has_any, m_i + tl.log(tl.maximum(l_i, 1.0e-12)), float("-inf"))
+        tl.store(lse_ptr + hq_idx * stride_lse_h + q_start + m_offs, lse_val, mask=m_mask)
+
+
+@triton.jit
+def _paged_fp8_splitk_decode_kernel(
+    q_ptr,
+    k_u8_ptr,
+    v_u8_ptr,
+    seqlens_ptr,
+    bt_ptr,
+    part_o_ptr,
+    part_lse_ptr,
+    scale,
+    stride_qb,
+    stride_qh,
+    stride_kb,
+    stride_kt,
+    stride_kh,
+    stride_bt_b,
+    stride_po_b,
+    stride_po_h,
+    stride_po_s,
+    stride_pl_b,
+    stride_pl_h,
+    H_KV: tl.constexpr,
+    G: tl.constexpr,
+    G_PAD: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    BLOCK_SIZE: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+    NUM_SPLITS: tl.constexpr,
+    ALIGNED_BLK: tl.constexpr,
+    IS_FP8: tl.constexpr = True,
+):
+    pid_bkv = tl.program_id(0)
+    split_id = tl.program_id(1)
+    b_idx = pid_bkv // H_KV
+    hkv_idx = pid_bkv % H_KV
+
+    sk = tl.load(seqlens_ptr + b_idx).to(tl.int64)
+    g_offs = tl.arange(0, G_PAD)
+    g_mask = g_offs < G
+    hq_offs = hkv_idx * G + g_offs
+    d_offs = tl.arange(0, HEAD_DIM)
+
+    total_tiles = (sk + BLOCK_N - 1) // BLOCK_N
+    tiles_per_split = (total_tiles + NUM_SPLITS - 1) // NUM_SPLITS
+    tile_start = split_id * tiles_per_split
+    tile_end = tl.minimum(total_tiles, tile_start + tiles_per_split)
+
+    po_ptrs = part_o_ptr + b_idx * stride_po_b + hq_offs[:, None] * stride_po_h + split_id * stride_po_s + d_offs[None, :]
+    pl_ptrs = part_lse_ptr + b_idx * stride_pl_b + hq_offs * stride_pl_h + split_id
+
+    if sk <= 0 or tile_start >= tile_end:
+        tl.store(po_ptrs, tl.zeros((G_PAD, HEAD_DIM), dtype=tl.float32), mask=g_mask[:, None])
+        tl.store(pl_ptrs, tl.full((G_PAD,), float("-inf"), dtype=tl.float32), mask=g_mask)
+        return
+
+    q_ptrs = q_ptr + b_idx * stride_qb + hq_offs[:, None] * stride_qh + d_offs[None, :]
+    q_tile = tl.load(q_ptrs, mask=g_mask[:, None], other=0.0)
+
+    m_i = tl.full((G_PAD,), -1.0e30, dtype=tl.float32)
+    l_i = tl.zeros((G_PAD,), dtype=tl.float32)
+    acc = tl.zeros((G_PAD, HEAD_DIM), dtype=tl.float32)
+    n_base = tl.arange(0, BLOCK_N)
+
+    for t_idx in range(tile_start, tile_end):
+        n0 = t_idx * BLOCK_N
+        n_offs = n0 + n_base
+        n_valid = n_offs < sk
+        if ALIGNED_BLK:
+            phys_b = tl.load(bt_ptr + b_idx * stride_bt_b + (n0 // BLOCK_SIZE)).to(tl.int64)
+            in_b = (n0 % BLOCK_SIZE) + n_base
+            kv_base = phys_b * stride_kb + in_b[:, None] * stride_kt + hkv_idx * stride_kh + d_offs[None, :]
+        else:
+            l_blks = n_offs // BLOCK_SIZE
+            in_b = n_offs % BLOCK_SIZE
+            phys_b = tl.load(bt_ptr + b_idx * stride_bt_b + l_blks, mask=n_valid, other=0).to(tl.int64)
+            kv_base = phys_b[:, None] * stride_kb + in_b[:, None] * stride_kt + hkv_idx * stride_kh + d_offs[None, :]
+
+        if IS_FP8:
+            k_u8 = tl.load(k_u8_ptr + kv_base, mask=n_valid[:, None], other=0)
+            k_tile = _decode_fp8_e4m3_u8_to_f32(k_u8).to(q_tile.dtype)
+        else:
+            k_tile = tl.load(k_u8_ptr + kv_base, mask=n_valid[:, None], other=0.0).to(q_tile.dtype)
+
+        qk = tl.dot(q_tile, tl.trans(k_tile)) * scale
+        qk = tl.where(n_valid[None, :], qk, -1.0e30)
+
+        row_max = tl.max(qk, axis=1)
+        m_ij = tl.maximum(m_i, row_max)
+        m_safe = tl.where(m_ij > -1.0e20, m_ij, 0.0)
+        p = tl.where(n_valid[None, :], tl.exp(qk - m_safe[:, None]), 0.0)
+        alpha = tl.where(m_i > -1.0e20, tl.exp(m_i - m_safe), 0.0)
+
+        if IS_FP8:
+            v_u8 = tl.load(v_u8_ptr + kv_base, mask=n_valid[:, None], other=0)
+            v_tile = _decode_fp8_e4m3_u8_to_f32(v_u8).to(q_tile.dtype)
+        else:
+            v_tile = tl.load(v_u8_ptr + kv_base, mask=n_valid[:, None], other=0.0).to(q_tile.dtype)
+
+        l_i = l_i * alpha + tl.sum(p, axis=1)
+        acc = acc * alpha[:, None] + tl.dot(p.to(q_tile.dtype), v_tile)
+        m_i = m_ij
+
+    has_any = l_i > 0.0
+    o_split = tl.where(has_any[:, None], acc / tl.maximum(l_i[:, None], 1.0e-12), 0.0)
+    lse_split = tl.where(has_any, m_i + tl.log(tl.maximum(l_i, 1.0e-12)), float("-inf"))
+    tl.store(po_ptrs, o_split, mask=g_mask[:, None])
+    tl.store(pl_ptrs, lse_split, mask=g_mask)
+
+
+@triton.jit
+def _paged_fp8_splitk_reduce_kernel(
+    part_o_ptr,
+    part_lse_ptr,
+    out_ptr,
+    lse_out_ptr,
+    stride_po_b,
+    stride_po_h,
+    stride_po_s,
+    stride_pl_b,
+    stride_pl_h,
+    stride_ob,
+    stride_oh,
+    H_Q: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    NUM_SPLITS: tl.constexpr,
+    WRITE_LSE: tl.constexpr,
+):
+    pid = tl.program_id(0)
+    b_idx = pid // H_Q
+    hq_idx = pid % H_Q
+
+    s_offs = tl.arange(0, NUM_SPLITS)
+    d_offs = tl.arange(0, HEAD_DIM)
+
+    lse_s = tl.load(part_lse_ptr + b_idx * stride_pl_b + hq_idx * stride_pl_h + s_offs)
+    m_max = tl.max(lse_s, axis=0)
+
+    out_ptrs = out_ptr + b_idx * stride_ob + hq_idx * stride_oh + d_offs
+    if m_max <= -1.0e20:
+        tl.store(out_ptrs, tl.zeros((HEAD_DIM,), dtype=out_ptr.dtype.element_ty))
+        if WRITE_LSE:
+            tl.store(lse_out_ptr + pid, float("-inf"))
+        return
+
+    w = tl.where(lse_s > -1.0e20, tl.exp(lse_s - m_max), 0.0)
+    z = tl.sum(w, axis=0)
+    po_ptrs = part_o_ptr + b_idx * stride_po_b + hq_idx * stride_po_h + s_offs[:, None] * stride_po_s + d_offs[None, :]
+    po = tl.load(po_ptrs)
+    merged = tl.sum(po * w[:, None], axis=0) / tl.maximum(z, 1.0e-12)
+    tl.store(out_ptrs, merged.to(out_ptr.dtype.element_ty))
+    if WRITE_LSE:
+        tl.store(lse_out_ptr + pid, m_max + tl.log(tl.maximum(z, 1.0e-12)))
+
+
+def _triton_paged_fp8_varlen_prefill(
+    q: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    cu_seqlens_q: torch.Tensor,
+    cu_seqlens_k: torch.Tensor,
+    max_seqlen_q: int,
+    softmax_scale: float | None,
+    causal: bool,
+    block_table: torch.Tensor | None,
+    return_attn_probs: bool,
+):
+    total_q, h_q, h_dim = [int(x) for x in q.shape]
+    bsz = int(cu_seqlens_q.numel()) - 1
+    is_paged = block_table is not None
+    is_fp8 = _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE
+    if is_paged:
+        blk_sz = int(k_cache.shape[1])
+        h_kv = int(k_cache.shape[2])
+    else:
+        blk_sz = 64
+        h_kv = int(k_cache.shape[1])
+    g = h_q // h_kv
+    scale = float(softmax_scale if softmax_scale is not None else (h_dim ** -0.5))
+
+    q_c = q.contiguous()
+    k_buf = k_cache.view(torch.uint8) if is_fp8 else (k_cache if is_paged else k_cache.contiguous())
+    v_buf = v_cache.view(torch.uint8) if is_fp8 else (v_cache if is_paged else v_cache.contiguous())
+    out = torch.empty_like(q_c)
+    lse_out = torch.empty((h_q, total_q), device=q.device, dtype=torch.float32) if return_attn_probs else out
+    bt_arg = block_table if is_paged else cu_seqlens_k
+    s_kb = k_buf.stride(0) if is_paged else 0
+    s_kt = k_buf.stride(1) if is_paged else k_buf.stride(0)
+    s_kh = k_buf.stride(2) if is_paged else k_buf.stride(1)
+    s_bt = block_table.stride(0) if is_paged else 0
+
+    blk_m = 16 if int(max_seqlen_q) <= 32 else 64
+    blk_n = 64
+    grid = ((max(1, int(max_seqlen_q)) + blk_m - 1) // blk_m, bsz * h_q)
+    _paged_fp8_varlen_prefill_kernel[grid](
+        q_c,
+        k_buf,
+        v_buf,
+        cu_seqlens_q,
+        cu_seqlens_k,
+        bt_arg,
+        out,
+        lse_out,
+        scale,
+        q_c.stride(0),
+        q_c.stride(1),
+        s_kb,
+        s_kt,
+        s_kh,
+        s_bt,
+        out.stride(0),
+        out.stride(1),
+        (lse_out.stride(0) if return_attn_probs else 0),
+        H_Q=h_q,
+        G=g,
+        HEAD_DIM=h_dim,
+        BLOCK_SIZE=blk_sz,
+        BLOCK_M=blk_m,
+        BLOCK_N=blk_n,
+        CAUSAL=bool(causal),
+        WRITE_LSE=bool(return_attn_probs),
+        ALIGNED_BLK=(blk_sz % blk_n == 0),
+        IS_FP8=is_fp8,
+        PAGED=is_paged,
+        num_warps=(8 if blk_m == 64 else 4),
+        num_stages=2,
+    )
+    if return_attn_probs:
+        return out, lse_out, None
+    return out
+
+
+def _triton_paged_fp8_splitk_decode(
+    q: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    cache_seqlens: torch.Tensor,
+    block_table: torch.Tensor,
+    softmax_scale: float | None,
+    return_softmax_lse: bool,
+):
+    bsz, sq, h_q, h_dim = [int(x) for x in q.shape]
+    if sq > 1:
+        cu_q = torch.arange(0, (bsz + 1) * sq, sq, device=q.device, dtype=torch.int32)
+        cu_k = torch.zeros((bsz + 1,), device=q.device, dtype=torch.int32)
+        cu_k[1:] = torch.cumsum(cache_seqlens.to(torch.int32), dim=0)
+        q_flat = q.reshape(bsz * sq, h_q, h_dim)
+        if return_softmax_lse:
+            o_flat, lse_hq, _ = _triton_paged_fp8_varlen_prefill(
+                q_flat, k_cache, v_cache, cu_q, cu_k, sq, softmax_scale, True, block_table, True
+            )
+            lse_bhs = lse_hq.view(h_q, bsz, sq).permute(1, 0, 2).contiguous()
+            return o_flat.view(bsz, sq, h_q, h_dim), lse_bhs
+        o_flat = _triton_paged_fp8_varlen_prefill(
+            q_flat, k_cache, v_cache, cu_q, cu_k, sq, softmax_scale, True, block_table, False
+        )
+        return o_flat.view(bsz, sq, h_q, h_dim)
+
+    blk_sz = int(k_cache.shape[1])
+    h_kv = int(k_cache.shape[2])
+    g = h_q // h_kv
+    g_pad = max(16, triton.next_power_of_2(g))
+    num_splits = 16 if bsz <= 8 else (8 if bsz <= 32 else 4)
+    blk_n = 64
+    scale = float(softmax_scale if softmax_scale is not None else (h_dim ** -0.5))
+
+    is_fp8 = _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE
+    q_bh = q.squeeze(1).contiguous()
+    k_buf = k_cache.view(torch.uint8) if is_fp8 else k_cache
+    v_buf = v_cache.view(torch.uint8) if is_fp8 else v_cache
+    key = (q.device, bsz, h_q, h_dim, num_splits)
+    scratch = _FP8_DECODE_SCRATCH_CACHE.get(key)
+    if scratch is None:
+        part_o = torch.empty((bsz, h_q, num_splits, h_dim), device=q.device, dtype=torch.float32)
+        part_lse = torch.empty((bsz, h_q, num_splits), device=q.device, dtype=torch.float32)
+        scratch = (part_o, part_lse)
+        if not torch.cuda.is_current_stream_capturing():
+            _FP8_DECODE_SCRATCH_CACHE[key] = scratch
+    else:
+        part_o, part_lse = scratch
+
+    out = torch.empty((bsz, 1, h_q, h_dim), device=q.device, dtype=q.dtype)
+    lse_out = torch.empty((bsz, h_q, 1), device=q.device, dtype=torch.float32) if return_softmax_lse else part_lse
+
+    _paged_fp8_splitk_decode_kernel[(bsz * h_kv, num_splits)](
+        q_bh,
+        k_buf,
+        v_buf,
+        cache_seqlens,
+        block_table,
+        part_o,
+        part_lse,
+        scale,
+        q_bh.stride(0),
+        q_bh.stride(1),
+        k_buf.stride(0),
+        k_buf.stride(1),
+        k_buf.stride(2),
+        block_table.stride(0),
+        part_o.stride(0),
+        part_o.stride(1),
+        part_o.stride(2),
+        part_lse.stride(0),
+        part_lse.stride(1),
+        H_KV=h_kv,
+        G=g,
+        G_PAD=g_pad,
+        HEAD_DIM=h_dim,
+        BLOCK_SIZE=blk_sz,
+        BLOCK_N=blk_n,
+        NUM_SPLITS=num_splits,
+        ALIGNED_BLK=(blk_sz % blk_n == 0),
+        IS_FP8=is_fp8,
+        num_warps=4,
+        num_stages=2,
+    )
+    _paged_fp8_splitk_reduce_kernel[(bsz * h_q,)](
+        part_o,
+        part_lse,
+        out.squeeze(1),
+        lse_out,
+        part_o.stride(0),
+        part_o.stride(1),
+        part_o.stride(2),
+        part_lse.stride(0),
+        part_lse.stride(1),
+        out.squeeze(1).stride(0),
+        out.squeeze(1).stride(1),
+        H_Q=h_q,
+        HEAD_DIM=h_dim,
+        NUM_SPLITS=num_splits,
+        WRITE_LSE=bool(return_softmax_lse),
+        num_warps=2,
+    )
+    if return_softmax_lse:
+        return out, lse_out
+    return out
+
+
 def flash_attn_varlen_func(
     q: torch.Tensor,
     k: torch.Tensor,
@@ -225,7 +755,8 @@ def flash_attn_varlen_func(
     block_table: torch.Tensor | None = None,
     return_attn_probs: bool = False,
 ):
-    if q.is_cuda and _HAS_FLASH_ATTN and _cuda_flash_attn_varlen_func is not None:
+    is_fp8_k = _FP8_E4M3_DTYPE is not None and k.dtype == _FP8_E4M3_DTYPE
+    if q.is_cuda and _HAS_FLASH_ATTN and _cuda_flash_attn_varlen_func is not None and not is_fp8_k:
         return _cuda_flash_attn_varlen_func(
             q,
             k,
@@ -238,6 +769,24 @@ def flash_attn_varlen_func(
             causal=causal,
             block_table=block_table,
             return_attn_probs=return_attn_probs,
+        )
+    if (
+        q.is_cuda
+        and _HAS_TRITON
+        and int(q.shape[-1]) in (32, 64, 128)
+        and (not is_fp8_k or block_table is not None)
+    ):
+        return _triton_paged_fp8_varlen_prefill(
+            q,
+            k,
+            v,
+            cu_seqlens_q,
+            cu_seqlens_k,
+            max_seqlen_q,
+            softmax_scale,
+            causal,
+            block_table,
+            return_attn_probs,
         )
     return _cpu_or_sdpa_varlen_attn(
         q,
@@ -263,7 +812,8 @@ def flash_attn_with_kvcache(
     num_splits: int = 0,
     return_softmax_lse: bool = False,
 ):
-    if q.is_cuda and _HAS_FLASH_ATTN and _cuda_flash_attn_with_kvcache is not None:
+    is_fp8_kv = _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE
+    if q.is_cuda and _HAS_FLASH_ATTN and _cuda_flash_attn_with_kvcache is not None and not is_fp8_kv:
         return _cuda_flash_attn_with_kvcache(
             q,
             k_cache,
@@ -274,6 +824,22 @@ def flash_attn_with_kvcache(
             causal=causal,
             num_splits=num_splits,
             return_softmax_lse=return_softmax_lse,
+        )
+    if (
+        q.is_cuda
+        and _HAS_TRITON
+        and block_table is not None
+        and cache_seqlens is not None
+        and int(q.shape[-1]) in (32, 64, 128)
+    ):
+        return _triton_paged_fp8_splitk_decode(
+            q,
+            k_cache,
+            v_cache,
+            cache_seqlens,
+            block_table,
+            softmax_scale,
+            return_softmax_lse,
         )
     assert cache_seqlens is not None
     return _cpu_or_sdpa_decode_with_kvcache(
@@ -1557,8 +2123,24 @@ def store_kvcache(
         valid = slot_mapping >= 0
         if bool(valid.any().item()):
             idx = slot_mapping[valid].to(torch.long)
-            k_cache.view(-1, num_heads, head_dim)[idx] = key[valid].to(dtype=k_cache.dtype)
-            v_cache.view(-1, num_heads, head_dim)[idx] = value[valid].to(dtype=v_cache.dtype)
+            if _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE:
+                k_cache.view(-1, num_heads, head_dim)[idx] = key[valid].clamp(-448.0, 448.0).to(dtype=k_cache.dtype)
+                v_cache.view(-1, num_heads, head_dim)[idx] = value[valid].clamp(-448.0, 448.0).to(dtype=v_cache.dtype)
+            else:
+                k_cache.view(-1, num_heads, head_dim)[idx] = key[valid].to(dtype=k_cache.dtype)
+                v_cache.view(-1, num_heads, head_dim)[idx] = value[valid].to(dtype=v_cache.dtype)
+        return
+    if _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE:
+        _store_kvcache_fp8_e4m3_kernel[(N,)](
+            key,
+            key.stride(0),
+            value,
+            value.stride(0),
+            k_cache.view(torch.uint8),
+            v_cache.view(torch.uint8),
+            slot_mapping,
+            D,
+        )
         return
     store_kvcache_kernel[(N, )](key, key.stride(0), value, value.stride(0), k_cache, v_cache, slot_mapping, D)
 
@@ -2429,6 +3011,7 @@ class Attention(nn.Module):
             elif (
                 block_tables is not None
                 and int(k_cache.shape[1]) % 256 != 0
+                and k_cache.dtype != _FP8_E4M3_DTYPE
             ):
                 k_cache, v_cache = gather_kv_cache_dense(
                     k_cache,

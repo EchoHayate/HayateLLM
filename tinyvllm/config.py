@@ -174,7 +174,8 @@ class Config:
     chunked_prefill_slo_cost_per_prefill_token_ns: int = 0
     chunked_prefill_slo_min_chunk_tokens: int = 16
 
-    # KV cache 量化（C4 等）相关配置
+    # KV cache 量化（C4 等）与原生 FP8 数据类型配置
+    kv_cache_dtype: str = "auto"                        # "auto" (跟随模型 bf16/fp16) | "fp8" / "fp8_e4m3" (原生 1字节 float8_e4m3fn)
     kv_quant_bits: int = 0                              # 0 / 4 / 8，KV cache 量化位宽，0 表示不量化
     kv_quant_group_size: int = 128                      # group-wise 量化的组大小，沿 head_dim 切
     kv_quant_symmetric: bool = True                     # True = 对称量化（仅 scale），False = 非对称（scale + zero）
@@ -1196,3 +1197,5 @@ class Config:
             raise ValueError("cpp_fast_scheduler must be a boolean")
         if isinstance(self.chunked_prefill_size, bool) or not isinstance(self.chunked_prefill_size, int) or self.chunked_prefill_size < 0:
             raise ValueError("chunked_prefill_size must be a non-negative integer")
+        if str(self.kv_cache_dtype).lower() not in ("auto", "bf16", "bfloat16", "fp16", "float16", "fp8", "fp8_e4m3"):
+            raise ValueError(f"Unsupported kv_cache_dtype: {self.kv_cache_dtype}")

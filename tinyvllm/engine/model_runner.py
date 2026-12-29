@@ -6246,7 +6246,10 @@ class ModelRunner:
         )
         head_dim = model_config.head_dim
         dtype = hf_config.torch_dtype
-        elem_bytes = dtype.itemsize
+        kv_dtype_str = str(getattr(config, "kv_cache_dtype", "auto")).lower()
+        use_fp8_kv = kv_dtype_str in ("fp8", "fp8_e4m3") and hasattr(torch, "float8_e4m3fn")
+        kv_storage_dtype = torch.float8_e4m3fn if use_fp8_kv else dtype
+        elem_bytes = 1 if use_fp8_kv else dtype.itemsize
 
         # ----- KV cache 主存储：根据 kv_quant_bits 决定字节数 -----
         # 0: fp/half 原样；4: 每 token 每 head_dim 半字节（按 int8 pack）；8: 每 token 每 head_dim 1 字节
@@ -6384,7 +6387,7 @@ class ModelRunner:
             nb = physical_blocks
         L = model_config.num_hidden_layers
         if kvq_bits == 0:
-            self.kv_cache = torch.zeros(2, L, nb, self.block_size, num_kv_heads, head_dim, dtype=dtype)
+            self.kv_cache = torch.zeros(2, L, nb, self.block_size, num_kv_heads, head_dim, dtype=kv_storage_dtype)
             self.kv_scale = None
             self.kv_zero = None
         elif kvq_bits == 4:

@@ -4253,6 +4253,8 @@ class LLMEngine:
         self,
         *,
         max_l2_entries: int = 64,
+        max_l2_bytes: int = 0,
+        l3_cache_dir: str | None = None,
         min_archive_tokens: int = 1024,
         keep_tail_tokens: int = 32,
         rank_k: int = 384,
@@ -4276,6 +4278,8 @@ class LLMEngine:
         archiver = L1EvictionLatentArchiver(
             max_l0_slots=max_slots,
             max_l2_entries=max_l2_entries,
+            max_l2_bytes=max_l2_bytes,
+            l3_cache_dir=l3_cache_dir,
             min_archive_tokens=min_archive_tokens,
             keep_tail_tokens=keep_tail_tokens,
             layer_group_size=grp_sz,

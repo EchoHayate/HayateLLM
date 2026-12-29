@@ -3,11 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import re
+import threading
 import torch
 from torch import nn
 import torch.nn.functional as F
 
 from tinyvllm.lora.parametric_kv_weights import fold_inverse_rope_into_keys
+
+_CUSOLVER_LOCK = threading.Lock()
 
 
 def classify_context_compression_route(
@@ -444,28 +447,31 @@ def _randomized_or_exact_svd(
     run_rand = auto_rand if use_randomized_svd is None else (bool(use_randomized_svd) and min(m_rows, n_cols) > k_sub)
 
     if not run_rand:
-        u_full, s_full, vt_full = torch.linalg.svd(mat, full_matrices=False)
+        with _CUSOLVER_LOCK:
+            u_full, s_full, vt_full = torch.linalg.svd(mat, full_matrices=False)
         return u_full[:, :eff_r], s_full[:eff_r], vt_full[:eff_r, :]
 
     gen = torch.Generator(device=mat.device)
     gen.manual_seed(int(seed))
     if m_rows >= n_cols:
         omega = torch.randn((n_cols, k_sub), generator=gen, device=mat.device, dtype=torch.float32)
-        q_mat, _ = torch.linalg.qr(torch.matmul(mat, omega), mode="reduced")
-        for _ in range(max(0, int(n_iter))):
-            z_mat, _ = torch.linalg.qr(torch.matmul(mat.t(), q_mat), mode="reduced")
-            q_mat, _ = torch.linalg.qr(torch.matmul(mat, z_mat), mode="reduced")
-        b_small = torch.matmul(q_mat.t(), mat)
-        u_b, s_b, vt_b = torch.linalg.svd(b_small, full_matrices=False)
+        with _CUSOLVER_LOCK:
+            q_mat, _ = torch.linalg.qr(torch.matmul(mat, omega), mode="reduced")
+            for _ in range(max(0, int(n_iter))):
+                z_mat, _ = torch.linalg.qr(torch.matmul(mat.t(), q_mat), mode="reduced")
+                q_mat, _ = torch.linalg.qr(torch.matmul(mat, z_mat), mode="reduced")
+            b_small = torch.matmul(q_mat.t(), mat)
+            u_b, s_b, vt_b = torch.linalg.svd(b_small, full_matrices=False)
         return torch.matmul(q_mat, u_b[:, :eff_r]), s_b[:eff_r], vt_b[:eff_r, :]
     else:
         omega = torch.randn((m_rows, k_sub), generator=gen, device=mat.device, dtype=torch.float32)
-        q_mat, _ = torch.linalg.qr(torch.matmul(mat.t(), omega), mode="reduced")
-        for _ in range(max(0, int(n_iter))):
-            z_mat, _ = torch.linalg.qr(torch.matmul(mat, q_mat), mode="reduced")
-            q_mat, _ = torch.linalg.qr(torch.matmul(mat.t(), z_mat), mode="reduced")
-        b_small = torch.matmul(mat, q_mat)
-        u_b, s_b, vt_b = torch.linalg.svd(b_small, full_matrices=False)
+        with _CUSOLVER_LOCK:
+            q_mat, _ = torch.linalg.qr(torch.matmul(mat.t(), omega), mode="reduced")
+            for _ in range(max(0, int(n_iter))):
+                z_mat, _ = torch.linalg.qr(torch.matmul(mat, q_mat), mode="reduced")
+                q_mat, _ = torch.linalg.qr(torch.matmul(mat.t(), z_mat), mode="reduced")
+            b_small = torch.matmul(mat, q_mat)
+            u_b, s_b, vt_b = torch.linalg.svd(b_small, full_matrices=False)
         return u_b[:, :eff_r], s_b[:eff_r], torch.matmul(vt_b[:eff_r, :], q_mat.t())
 
 

@@ -685,6 +685,75 @@ class TestTritonWindowedExpField(unittest.TestCase):
         self.assertEqual(tuple(merged.shape), (3, 1, 8, d))
         self.assertTrue(torch.equal(merged[1], o_loc[1]))
 
+    def test_incremental_windowed_agent_session_o1_single_window_sealing(self) -> None:
+        from torch import nn
+        from tinyvllm.layers.attention import Attention
+        from tinyvllm.layers.layernorm import RMSNorm
+        from tinyvllm.layers.rotary_embedding import get_rope
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            IncrementalWindowedAgentSession,
+            install_windowed_exp_field_pools,
+        )
+
+        torch.manual_seed(909)
+        d = 64
+        h_q, h_kv = 4, 2
+        hidden = h_q * d
+
+        class _MiniSA(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.num_heads = h_q
+                self.num_kv_heads = h_kv
+                self.head_dim = d
+                self.q_size = h_q * d
+                self.kv_size = h_kv * d
+                self.scaling = 1.0 / math.sqrt(float(d))
+                self.qkv_proj = nn.Linear(hidden, self.q_size + 2 * self.kv_size, bias=False)
+                self.o_proj = nn.Linear(self.q_size, hidden, bias=False)
+                self.q_norm = RMSNorm(d, eps=1e-6)
+                self.k_norm = RMSNorm(d, eps=1e-6)
+                self.rotary_emb = get_rope(d, rotary_dim=d, max_position=4096, base=1000000.0)
+                self.attn = Attention(num_heads=h_q, head_dim=d, scale=self.scaling, num_kv_heads=h_kv)
+
+        class _MiniL(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.input_layernorm = RMSNorm(hidden, eps=1e-6)
+                self.self_attn = _MiniSA()
+                self.post_attention_layernorm = RMSNorm(hidden, eps=1e-6)
+                self.mlp = nn.Sequential(nn.Linear(hidden, hidden, bias=False), nn.SiLU(), nn.Linear(hidden, hidden, bias=False))
+
+        class _MiniM(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.model = nn.Module()
+                self.model.embed_tokens = nn.Embedding(256, hidden)
+                self.model.layers = nn.ModuleList([_MiniL()])
+
+        lm = _MiniM().to(torch.float32)
+        pools = install_windowed_exp_field_pools(lm, max_slots=2, max_windows_per_slot=6, max_neurons_per_slot_head=128)
+        sess = IncrementalWindowedAgentSession(
+            lm,
+            slot_id=1,
+            sink_tokens=4,
+            window_size=40,
+            candidate_ratios=(0.35,),
+            polish_steps=3,
+            max_train_probes=256,
+        )
+        r1 = sess.append_turn_tokens([10 + (i % 80) for i in range(50)])
+        self.assertEqual(r1["newly_sealed_windows"], 1)
+        self.assertEqual(r1["total_sealed_windows"], 1)
+        self.assertEqual(r1["live_tail_len"], 6)
+        self.assertEqual(int(pools[0].slot_num_win[0].item()), 1)
+
+        r2 = sess.append_turn_tokens([30 + (i % 80) for i in range(82)])
+        self.assertEqual(r2["newly_sealed_windows"], 2)
+        self.assertEqual(r2["total_sealed_windows"], 3)
+        self.assertEqual(r2["live_tail_len"], 8)
+        self.assertEqual(int(pools[0].slot_num_win[0].item()), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

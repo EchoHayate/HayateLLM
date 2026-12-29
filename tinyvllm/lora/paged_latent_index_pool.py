@@ -2008,14 +2008,14 @@ class MultiSlotLayerWeightDictionaryPool(nn.Module):
                     free_b, _ = torch.cuda.mem_get_info(dev)
                 except Exception:
                     free_b = 0
-                if step_cache is not None and m_slot_p >= 1024 and max_pages_p > 0 and free_b > 0:
+                if step_cache is not None and m_slot_p >= 8192 and max_pages_p > 0 and free_b > 0:
                     kv_bytes = 2 * p_tot_p * ctx_pad_p * self.r_pad * 2
                     cublas_mem_ok = (kv_bytes + 384 * 1024 * 1024) <= int(free_b * 0.75)
 
                 pad_scratch_bytes = (p_tot_p * m_slot_p * self.r_pad * 8) + (
                     s_act * l_max * self.num_q_heads * self.head_dim * 12
                 )
-                fused_rect_ok = (s_act * l_max <= max(16384, 2 * tot_q_n)) and (
+                fused_rect_ok = (s_act * l_max <= max(32768, 4 * tot_q_n)) and (
                     free_b == 0 or pad_scratch_bytes <= int(free_b * 0.60)
                 )
 
@@ -2082,8 +2082,8 @@ class MultiSlotLayerWeightDictionaryPool(nn.Module):
                         sc_state = {
                             "mc": mc,
                             "ct": ct,
-                            "zkt": torch.zeros((p_tot, self.r_pad, ctx_pad_p), dtype=self.dtype, device=dev),
-                            "zv": torch.zeros((p_tot, ctx_pad_p, self.r_pad), dtype=self.dtype, device=dev),
+                            "zkt": torch.empty((p_tot, self.r_pad, ctx_pad_p), dtype=self.dtype, device=dev),
+                            "zv": torch.empty((p_tot, ctx_pad_p, self.r_pad), dtype=self.dtype, device=dev),
                             "sc_flat": torch.empty((p_tot * mc * ct,), dtype=self.dtype, device=dev),
                             "tmp_o": torch.empty((p_tot * mc, self.r_pad), dtype=self.dtype, device=dev),
                             "acc": torch.empty((p_tot * mc, self.r_pad), dtype=torch.float32, device=dev),

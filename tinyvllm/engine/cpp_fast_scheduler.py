@@ -1041,6 +1041,25 @@ class CppFastDecodeEngine:
                 archiver.keep_tail_tokens,
                 getattr(archiver, "min_reuse_hits", 1),
             )
+            slot_cap = max(1, int(getattr(archiver, "max_l0_slots", getattr(archiver, "thin_max_l0_slots", len(prompts)))))
+            if len(prompts) > slot_cap:
+                if hasattr(archiver, "prefetch_batch_for_prompts"):
+                    archiver.prefetch_batch_for_prompts(prompts[:slot_cap], tokenizer=self.engine.tokenizer)
+                out_all: list[dict] = []
+                for w0 in range(0, len(prompts), slot_cap):
+                    nxt_w = w0 + slot_cap
+                    if nxt_w < len(prompts) and hasattr(archiver, "prefetch_batch_for_prompts"):
+                        archiver.prefetch_batch_for_prompts(prompts[nxt_w : nxt_w + slot_cap], tokenizer=self.engine.tokenizer)
+                    out_all.extend(
+                        self.generate_fast(
+                            prompts[w0:nxt_w],
+                            sp_list[w0:nxt_w],
+                            use_tqdm=use_tqdm,
+                        )
+                    )
+                return out_all
+            if hasattr(archiver, "prefetch_batch_for_prompts"):
+                archiver.prefetch_batch_for_prompts(prompts, tokenizer=self.engine.tokenizer)
 
         for raw_p, sp in zip(prompts, sp_list):
             self._enqueue_single_sp_request(raw_p, sp)
@@ -1070,6 +1089,10 @@ class CppFastDecodeEngine:
             # Enter tight C++17 Double-Buffered Zero-Boxing Async Overlap Decode Loop!
             cur = 0
             active_bs, graph_bs, all_greedy, any_lat = self.core.pack_decode_step_bound(cur)
+            if active_bs == 0:
+                if archiver is not None:
+                    self._reap_and_trigger_background_archives(force_flush_if_tight=True)
+                continue
 
             while active_bs > 0 and not self.core.should_schedule_prefill():
                 t_step = perf_counter() if pbar is not None else 0.0

@@ -661,6 +661,114 @@ class TestProductionGapClosures(unittest.TestCase):
         self.assertEqual(len(rem_a), 14)
         self.assertGreaterEqual(arch.stats["l2_to_l0_wakeups"], 2)
 
+    def test_native_fp8_e4m3_l1_kv_and_three_tier_l0_l2_l3_nvme_async_prefetch(self):
+        if not hasattr(torch, "float8_e4m3fn"):
+            self.skipTest("torch.float8_e4m3fn unavailable")
+        import tempfile
+        from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
+        from tinyvllm.lora.paged_latent_index_pool import install_paged_latent_index_weight_pools
+
+        torch.manual_seed(2026)
+        hf_cfg = SimpleNamespace(
+            vocab_size=256,
+            hidden_size=32,
+            num_hidden_layers=2,
+            num_attention_heads=4,
+            num_key_value_heads=2,
+            head_dim=16,
+            intermediate_size=64,
+            rms_norm_eps=1e-6,
+            hidden_act="silu",
+            rope_theta=10000.0,
+            max_position_embeddings=1024,
+            tie_word_embeddings=True,
+        )
+        with tempfile.TemporaryDirectory() as l3_tmp:
+            m = Qwen3ForCausalLM(hf_cfg).float().eval()
+            kv_fp8 = torch.zeros((2, 2, 16, 32, 2, 16), dtype=torch.float8_e4m3fn)
+            _bind_kv_caches(m, kv_fp8)
+            m._paged_latent_dir_pools = install_paged_latent_index_weight_pools(
+                m,
+                max_slots=1,
+                layer_group_size=1,
+                num_blocks_per_group=16,
+                max_blocks_per_slot=8,
+                block_size=32,
+                max_rank=16,
+                max_segments_per_slot=1,
+                dtype=torch.float32,
+            )
+            arch = L1EvictionLatentArchiver(
+                max_l0_slots=1,
+                max_l2_entries=16,
+                max_l2_bytes=999999,
+                l3_cache_dir=l3_tmp,
+                min_archive_tokens=64,
+                keep_tail_tokens=8,
+                layer_group_size=1,
+                rank_k=16,
+                rank_v=16,
+                sink_tokens=4,
+                segment_tokens=128,
+                pin_memory=False,
+                min_reuse_hits=1,
+            )
+            cfg_w = SimpleNamespace(
+                hf_config=hf_cfg,
+                max_num_seqs=4,
+                max_num_batched_tokens=512,
+                kvcache_block_size=32,
+                num_kvcache_blocks=16,
+                eos=99999,
+                max_model_len=512,
+                enforce_eager=True,
+                prefix_lora_max_slots=0,
+                latent_dir_max_slots=1,
+                chunked_prefill_size=64,
+                kv_cache_dtype="fp8",
+            )
+            run_w = SimpleNamespace(config=cfg_w, kv_cache=kv_fp8, model=m, sampler=Sampler(), world_size=1, enforce_eager=True)
+            eng_w = SimpleNamespace(model_runner=run_w, tokenizer=_FakeTokenizer(), l1_eviction_archiver=arch, latent_dir_registry=None)
+            fast = CppFastDecodeEngine(eng_w)
+            sp4 = SamplingParams(temperature=0.0, max_tokens=4, ignore_eos=True)
+
+            root_a = [20 + (i % 90) for i in range(96)]
+            out1 = fast.generate_fast([root_a + [150, 151, 152, 153]], sp4, use_tqdm=False)
+            self.assertEqual(len(out1[0]["token_ids"]), 4)
+            out2 = fast.generate_fast([root_a + [160, 161, 162, 163]], sp4, use_tqdm=False)
+            self.assertEqual(len(out2[0]["token_ids"]), 4)
+
+            vics = fast.core.pop_and_pin_high_watermark_victims(0.0, 4)
+            self.assertGreaterEqual(len(vics), 1)
+            fast._archive_eviction_victims(vics)
+            for v in vics:
+                fast.core.unpin_archived_blocks(list(v["block_ids"]))
+            self.assertEqual(len(arch._l2_store), 1)
+            one_entry = next(iter(arch._l2_store.values()))
+            one_bytes = sum(int(sg.total_pinned_bytes) for sg in one_entry.l2_segments)
+            arch.max_l2_bytes = int(one_bytes * 1.4)
+
+            # Archive root_b -> forces root_a to spill from L2 DRAM into L3 NVMe SSD!
+            root_b = [110 + (i % 90) for i in range(96)]
+            _ = fast.generate_fast([root_b + [170, 171, 172, 173]], sp4, use_tqdm=False)
+            vics_b = fast.core.pop_and_pin_high_watermark_victims(0.0, 4)
+            fast._archive_eviction_victims(vics_b)
+            for v in vics_b:
+                fast.core.unpin_archived_blocks(list(v["block_ids"]))
+            self.assertEqual(len(arch._l2_store), 1)
+            self.assertEqual(arch.stats["l3_spills"], 1)
+            self.assertEqual(len(arch._l3_index), 1)
+
+            # Flush L1 with short cold prompts, then async prefetch & query spilled root_a from L3 -> L2 -> L0!
+            for k_i in range(6):
+                _ = fast.generate_fast([[210 + ((k_i * 7 + i) % 40) for i in range(50)]], sp4, use_tqdm=False)
+            n_pf = arch.prefetch_batch_for_prompts([root_a + [190, 191]])
+            self.assertEqual(n_pf, 1)
+            out_a3 = fast.generate_fast([root_a + [190, 191, 192, 193]], sp4, use_tqdm=False)
+            self.assertEqual(len(out_a3[0]["token_ids"]), 4)
+            self.assertEqual(arch.stats["l3_reloads"], 1)
+            self.assertGreaterEqual(arch.stats["l2_to_l0_wakeups"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

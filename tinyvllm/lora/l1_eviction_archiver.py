@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 import math
+from pathlib import Path
 import queue
 import threading
 import time
@@ -89,23 +90,19 @@ def extract_post_rope_kv_from_paged_cache(
 
     blk_idx = torch.tensor(list(block_ids), dtype=torch.int64, device=kv_cache.device)
     cap = len(block_ids) * bs
+    fp8_dt = getattr(torch, "float8_e4m3fn", None)
+    is_fp8 = fp8_dt is not None and kv_cache.dtype == fp8_dt
     k_list: list[torch.Tensor] = []
     v_list: list[torch.Tensor] = []
     for l_idx in range(int(num_layers)):
-        kl = (
-            kv_cache[0, l_idx]
-            .index_select(0, blk_idx)
-            .reshape(cap, num_kv_heads, head_dim)[:n_tok]
-            .permute(1, 0, 2)
-            .contiguous()
-        )
-        vl = (
-            kv_cache[1, l_idx]
-            .index_select(0, blk_idx)
-            .reshape(cap, num_kv_heads, head_dim)[:n_tok]
-            .permute(1, 0, 2)
-            .contiguous()
-        )
+        if is_fp8:
+            k_raw = kv_cache[0, l_idx].view(torch.uint8).index_select(0, blk_idx).view(fp8_dt).to(torch.bfloat16)
+            v_raw = kv_cache[1, l_idx].view(torch.uint8).index_select(0, blk_idx).view(fp8_dt).to(torch.bfloat16)
+        else:
+            k_raw = kv_cache[0, l_idx].index_select(0, blk_idx)
+            v_raw = kv_cache[1, l_idx].index_select(0, blk_idx)
+        kl = k_raw.reshape(cap, num_kv_heads, head_dim)[:n_tok].permute(1, 0, 2).contiguous()
+        vl = v_raw.reshape(cap, num_kv_heads, head_dim)[:n_tok].permute(1, 0, 2).contiguous()
         k_list.append(kl)
         v_list.append(vl)
     return k_list, v_list
@@ -412,6 +409,128 @@ def _swap_in_multi_segment_pinned_l2(
     return need_expand
 
 
+def save_thin_dir_segments_to_l3(
+    l3_dir: str | Path,
+    key: str,
+    prefix_tokens: tuple[int, ...],
+    l2_segments: list[PinnedLatentDirectoryHostEntry],
+    segment_tokens_used: int = 0,
+) -> Path:
+    import hashlib
+    import json
+
+    out_dir = Path(l3_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    kh = hashlib.sha256(str(key).encode("utf-8")).hexdigest()[:32]
+    bin_path = out_dir / f"thin_dir_{kh}.bin"
+    meta_path = out_dir / f"thin_dir_{kh}.json"
+
+    seg_metas = []
+    chunks: list[bytes] = []
+    hasher = hashlib.sha256()
+    for sg in l2_segments:
+        hb = sg.head_slab_pinned.detach().cpu().contiguous().numpy().tobytes()
+        tb = sg.tail_slab_pinned.detach().cpu().contiguous().numpy().tobytes()
+        hasher.update(hb)
+        hasher.update(tb)
+        chunks.append(hb)
+        chunks.append(tb)
+        def _ser_man(m_list):
+            return [(list(tag), list(sh), str(dt), int(o), int(nb)) for tag, sh, dt, o, nb in m_list]
+
+        seg_metas.append(
+            {
+                "head_len": len(hb),
+                "tail_len": len(tb),
+                "head_manifest": _ser_man(sg.head_manifest),
+                "tail_manifest": _ser_man(sg.tail_manifest),
+                "head_groups": int(sg.head_groups),
+                "layer_group_size": int(sg.layer_group_size),
+                "ctx_len": int(sg.ctx_len),
+                "rank_k": int(sg.rank_k),
+                "rank_v": int(sg.rank_v),
+                "total_pinned_bytes": int(sg.total_pinned_bytes),
+            }
+        )
+    bin_path.write_bytes(b"".join(chunks))
+    meta_path.write_text(
+        json.dumps(
+            {
+                "format": "hayate_thin_dir_l3_v1",
+                "key": str(key),
+                "bin_file": bin_path.name,
+                "sha256": hasher.hexdigest(),
+                "num_tokens": len(prefix_tokens),
+                "head64": [int(t) for t in prefix_tokens[:64]],
+                "prefix_tokens": [int(t) for t in prefix_tokens],
+                "segment_tokens_used": int(segment_tokens_used),
+                "segments": seg_metas,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return meta_path
+
+
+def load_thin_dir_segments_from_l3(
+    meta_path: str | Path,
+    *,
+    pin_memory: bool = False,
+) -> tuple[str, tuple[int, ...], list[PinnedLatentDirectoryHostEntry], int]:
+    import hashlib
+    import json
+
+    mp = Path(meta_path)
+    meta = json.loads(mp.read_text(encoding="utf-8"))
+    if meta.get("format") != "hayate_thin_dir_l3_v1":
+        raise ValueError(f"Unsupported L3 thin-dir format in {mp}")
+    bp = mp.parent / str(meta["bin_file"])
+    raw = bp.read_bytes()
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    expected_sha = str(meta.get("sha256", ""))
+    if expected_sha and actual_sha != expected_sha:
+        raise ValueError(f"SHA256 mismatch on L3 thin-dir slab {bp}: expected {expected_sha}, got {actual_sha}")
+
+    use_pin = bool(pin_memory and torch.cuda.is_available())
+    mv = memoryview(raw)
+    off = 0
+    segs: list[PinnedLatentDirectoryHostEntry] = []
+    for sm in meta["segments"]:
+        hl = int(sm["head_len"])
+        tl_len = int(sm["tail_len"])
+        h_t = torch.frombuffer(bytearray(mv[off : off + hl]), dtype=torch.uint8) if hl > 0 else torch.empty((0,), dtype=torch.uint8)
+        off += hl
+        t_t = torch.frombuffer(bytearray(mv[off : off + tl_len]), dtype=torch.uint8) if tl_len > 0 else torch.empty((0,), dtype=torch.uint8)
+        off += tl_len
+        if use_pin and hl > 0:
+            h_t = h_t.pin_memory()
+        if use_pin and tl_len > 0:
+            t_t = t_t.pin_memory()
+
+        def _norm_man(m_raw):
+            return [
+                (tuple(tag), tuple(sh), getattr(torch, str(dt).replace("torch.", "")), int(o), int(nb))
+                for tag, sh, dt, o, nb in m_raw
+            ]
+
+        segs.append(
+            PinnedLatentDirectoryHostEntry(
+                head_slab_pinned=h_t,
+                head_manifest=_norm_man(sm["head_manifest"]),
+                tail_slab_pinned=t_t,
+                tail_manifest=_norm_man(sm["tail_manifest"]),
+                head_groups=int(sm["head_groups"]),
+                layer_group_size=int(sm["layer_group_size"]),
+                ctx_len=int(sm["ctx_len"]),
+                rank_k=int(sm["rank_k"]),
+                rank_v=int(sm["rank_v"]),
+                total_pinned_bytes=int(sm["total_pinned_bytes"]),
+            )
+        )
+    pt_tup = tuple(int(t) for t in meta["prefix_tokens"])
+    return str(meta["key"]), pt_tup, segs, int(meta.get("segment_tokens_used", 0))
+
+
 @dataclass
 class ArchivedTopicEntry:
     key: str
@@ -425,6 +544,7 @@ class ArchivedTopicEntry:
     hit_count: int = 0
     segment_tokens_used: int = 0
     head64: tuple[int, ...] = ()
+    l3_path: str | None = None
 
     def __post_init__(self) -> None:
         if not self.head64 and self.prefix_tokens:
@@ -443,6 +563,8 @@ class L1EvictionLatentArchiver:
         *,
         max_l0_slots: int,
         max_l2_entries: int = 64,
+        max_l2_bytes: int = 0,
+        l3_cache_dir: str | None = None,
         min_archive_tokens: int = 1024,
         keep_tail_tokens: int = 32,
         layer_group_size: int = 2,
@@ -459,8 +581,13 @@ class L1EvictionLatentArchiver:
         enable_online_stage1_gate: bool = False,
         min_reuse_hits: int = 1,
     ):
+        from concurrent.futures import ThreadPoolExecutor
+        import json
+
         self.max_l0_slots = int(max_l0_slots)
         self.max_l2_entries = int(max_l2_entries)
+        self.max_l2_bytes = max(0, int(max_l2_bytes))
+        self.l3_cache_dir = str(l3_cache_dir) if l3_cache_dir else None
         self.min_archive_tokens = int(min_archive_tokens)
         self.keep_tail_tokens = int(keep_tail_tokens)
         self.min_reuse_hits = max(1, int(min_reuse_hits))
@@ -479,6 +606,13 @@ class L1EvictionLatentArchiver:
 
         self._lock = threading.Lock()
         self._l2_store: OrderedDict[str, ArchivedTopicEntry] = OrderedDict()
+        self._l3_index: OrderedDict[str, ArchivedTopicEntry] = OrderedDict()
+        self._l3_prefetch_futures: dict[str, object] = {}
+        self._l3_io_pool: ThreadPoolExecutor | None = (
+            ThreadPoolExecutor(max_workers=4, thread_name_prefix="hayate-l3-nvme")
+            if self.l3_cache_dir is not None
+            else None
+        )
         self._stage1_prefix_decisions: OrderedDict[tuple[int, ...], object] = OrderedDict()
         self._l0_lru_slots: OrderedDict[int, str] = OrderedDict()
         self._free_l0_slots: list[int] = list(range(1, self.max_l0_slots + 1))
@@ -503,10 +637,99 @@ class L1EvictionLatentArchiver:
             "total_archive_seconds": 0.0,
             "foreground_stall_seconds": 0.0,
             "l2_to_l0_wakeups": 0,
+            "l3_spills": 0,
+            "l3_reloads": 0,
+            "l3_async_prefetches": 0,
             "l0_direct_hits": 0,
             "l1_hot_bypasses": 0,
             "total_wakeup_ms": 0.0,
         }
+
+        if self.l3_cache_dir is not None:
+            l3_p = Path(self.l3_cache_dir)
+            if l3_p.is_dir():
+                for mf in sorted(l3_p.glob("thin_dir_*.json")):
+                    try:
+                        md = json.loads(mf.read_text(encoding="utf-8"))
+                        if (l3_p / str(md["bin_file"])).exists():
+                            pt = tuple(int(x) for x in md["prefix_tokens"])
+                            self._l3_index[str(md["key"])] = ArchivedTopicEntry(
+                                key=str(md["key"]),
+                                prefix_tokens=pt,
+                                num_tokens=int(md["num_tokens"]),
+                                l2_segments=[],
+                                l0_slot_id=0,
+                                segment_tokens_used=int(md.get("segment_tokens_used", 0)),
+                                head64=tuple(int(x) for x in md.get("head64", pt[:64])),
+                                l3_path=str(mf),
+                            )
+                    except Exception:
+                        continue
+
+    def _current_l2_bytes_locked(self) -> int:
+        return sum(sum(int(sg.total_pinned_bytes) for sg in it.l2_segments) for it in self._l2_store.values())
+
+    def _evict_l2_until_fits_locked(self, new_bytes: int, model: nn.Module | None) -> None:
+        while self._l2_store and (
+            len(self._l2_store) >= self.max_l2_entries
+            or (self.max_l2_bytes > 0 and self._current_l2_bytes_locked() + int(new_bytes) > self.max_l2_bytes)
+        ):
+            ev_key, ev_item = self._l2_store.popitem(last=False)
+            if ev_item.l0_slot_id > 0:
+                s_old = ev_item.l0_slot_id
+                self._l0_lru_slots.pop(s_old, None)
+                if s_old not in self._free_l0_slots:
+                    self._free_l0_slots.append(s_old)
+                if model is not None:
+                    clear_paged_latent_slot(model, s_old)
+                ev_item.l0_slot_id = 0
+            if self.l3_cache_dir is not None and ev_item.l2_segments:
+                if ev_item.l3_path is None:
+                    mp = save_thin_dir_segments_to_l3(
+                        self.l3_cache_dir,
+                        ev_key,
+                        ev_item.prefix_tokens,
+                        ev_item.l2_segments,
+                        ev_item.segment_tokens_used,
+                    )
+                    ev_item.l3_path = str(mp)
+                    self.stats["l3_spills"] += 1
+                ev_item.l2_segments = []
+                self._l3_index[ev_key] = ev_item
+
+    def prefetch_batch_for_prompts(self, prompts: list, *, tokenizer=None) -> int:
+        """Asynchronously prefetch matching L3 NVMe thin-directory slabs into pinned L2 DRAM on background I/O threads."""
+        if self.l3_cache_dir is None or self._l3_io_pool is None:
+            return 0
+        launched = 0
+        with self._lock:
+            if not self._l3_index:
+                return 0
+            for raw_p in prompts:
+                if isinstance(raw_p, dict) or hasattr(raw_p, "keys"):
+                    raw_p = raw_p["input_ids"]
+                toks = tokenizer.encode(raw_p) if (isinstance(raw_p, str) and tokenizer is not None) else (
+                    [int(t) for t in raw_p] if not isinstance(raw_p, str) else []
+                )
+                p_len = len(toks)
+                if p_len <= self.min_archive_tokens:
+                    continue
+                p_h64 = tuple(toks[:64])
+                best_l3: ArchivedTopicEntry | None = None
+                for ent in self._l3_index.values():
+                    n_t = ent.num_tokens
+                    if p_len > n_t and n_t > (best_l3.num_tokens if best_l3 else 0):
+                        if p_h64 == ent.head64 and tuple(toks[:n_t]) == ent.prefix_tokens:
+                            best_l3 = ent
+                if best_l3 is not None and best_l3.key not in self._l2_store and best_l3.key not in self._l3_prefetch_futures and best_l3.l3_path:
+                    meta_p = str(best_l3.l3_path)
+                    use_p = bool(self.pin_memory)
+                    self._l3_prefetch_futures[best_l3.key] = self._l3_io_pool.submit(
+                        load_thin_dir_segments_from_l3, meta_p, pin_memory=use_p
+                    )
+                    self.stats["l3_async_prefetches"] += 1
+                    launched += 1
+        return launched
 
     def evaluate_stage1_route(
         self,
@@ -615,6 +838,11 @@ class L1EvictionLatentArchiver:
     def _start_bg_worker(self) -> None:
         if self._bg_thread is not None and self._bg_thread.is_alive():
             return
+        if torch.cuda.is_available():
+            _eye = torch.eye(2, device="cuda", dtype=torch.float32)
+            _ = torch.linalg.qr(_eye, mode="reduced")
+            _ = torch.linalg.svd(_eye, full_matrices=False)
+            torch.cuda.synchronize()
         self._bg_thread = threading.Thread(
             target=self._bg_worker_loop,
             name="hayate-l1-async-archiver",
@@ -754,14 +982,9 @@ class L1EvictionLatentArchiver:
         )
         with self._lock:
             if key not in self._l2_store:
-                while len(self._l2_store) >= self.max_l2_entries:
-                    _ev_key, ev_item = self._l2_store.popitem(last=False)
-                    if ev_item.l0_slot_id > 0:
-                        s_old = ev_item.l0_slot_id
-                        self._l0_lru_slots.pop(s_old, None)
-                        if s_old not in self._free_l0_slots:
-                            self._free_l0_slots.append(s_old)
-                        clear_paged_latent_slot(model, s_old)
+                new_b = sum(int(sg.total_pinned_bytes) for sg in l2_segs)
+                self._evict_l2_until_fits_locked(new_b, model)
+                self._l3_index.pop(key, None)
                 self._l2_store[key] = entry
                 self.stats["l1_eviction_archives"] += 1
                 self.stats["async_bg_archives"] += 1
@@ -914,14 +1137,9 @@ class L1EvictionLatentArchiver:
         elapsed = time.perf_counter() - t0
 
         with self._lock:
-            while len(self._l2_store) >= self.max_l2_entries:
-                _ev_key, ev_item = self._l2_store.popitem(last=False)
-                if ev_item.l0_slot_id > 0:
-                    s_old = ev_item.l0_slot_id
-                    self._l0_lru_slots.pop(s_old, None)
-                    if s_old not in self._free_l0_slots:
-                        self._free_l0_slots.append(s_old)
-                    clear_paged_latent_slot(model, s_old)
+            new_b = sum(int(sg.total_pinned_bytes) for sg in l2_segs)
+            self._evict_l2_until_fits_locked(new_b, model)
+            self._l3_index.pop(str(key), None)
 
             entry = ArchivedTopicEntry(
                 key=str(key),
@@ -948,18 +1166,33 @@ class L1EvictionLatentArchiver:
         on_slot_evicted_fn=None,
         on_graph_expand_fn=None,
     ) -> tuple[list[int], int]:
-        """Match prompt against L2/L0 archived prefixes; bypass if still live in L1!"""
+        """Match prompt against L0/L2/L3 archived prefixes; bypass if still live in L1!"""
+        p_len_in = len(prompt_tokens)
+        if p_len_in <= self.min_archive_tokens:
+            return prompt_tokens, 0
+
+        pending_fut = None
+        pending_l3_meta = None
+        pending_key = None
+
         with self._lock:
-            best_entry: ArchivedTopicEntry | None = None
-            p_len_in = len(prompt_tokens)
-            if p_len_in <= self.min_archive_tokens or not self._l2_store:
+            if not self._l2_store and not self._l3_index:
                 return prompt_tokens, 0
             p_head64 = tuple(int(t) for t in prompt_tokens[:64])
+            best_entry: ArchivedTopicEntry | None = None
+            from_l3 = False
             for entry in self._l2_store.values():
                 n_t = entry.num_tokens
                 if p_len_in > n_t and n_t > (best_entry.num_tokens if best_entry else 0):
                     if p_head64 == entry.head64 and tuple(int(t) for t in prompt_tokens[:n_t]) == entry.prefix_tokens:
                         best_entry = entry
+                        from_l3 = False
+            for entry in self._l3_index.values():
+                n_t = entry.num_tokens
+                if p_len_in > n_t and n_t > (best_entry.num_tokens if best_entry else 0):
+                    if p_head64 == entry.head64 and tuple(int(t) for t in prompt_tokens[:n_t]) == entry.prefix_tokens:
+                        best_entry = entry
+                        from_l3 = True
 
             if best_entry is None:
                 return prompt_tokens, 0
@@ -968,6 +1201,35 @@ class L1EvictionLatentArchiver:
                 self.stats["l1_hot_bypasses"] += 1
                 return prompt_tokens, 0
 
+            if from_l3:
+                pending_key = best_entry.key
+                pending_fut = self._l3_prefetch_futures.pop(best_entry.key, None)
+                pending_l3_meta = best_entry.l3_path
+
+        # Resolve L3 NVMe read OUTSIDE `self._lock` so concurrent background/prefetch threads never contend!
+        loaded_segs = None
+        if pending_key is not None:
+            if pending_fut is not None:
+                _, _, loaded_segs, _ = pending_fut.result()
+            elif pending_l3_meta is not None:
+                _, _, loaded_segs, _ = load_thin_dir_segments_from_l3(
+                    pending_l3_meta, pin_memory=bool(self.pin_memory)
+                )
+
+        with self._lock:
+            if pending_key is not None and loaded_segs is not None:
+                ent_l3 = self._l3_index.pop(pending_key, None)
+                if ent_l3 is not None:
+                    new_b = sum(int(sg.total_pinned_bytes) for sg in loaded_segs)
+                    self._evict_l2_until_fits_locked(new_b, model)
+                    ent_l3.l2_segments = loaded_segs
+                    self._l2_store[pending_key] = ent_l3
+                    self.stats["l3_reloads"] += 1
+                best_entry = self._l2_store.get(pending_key)
+                if best_entry is None:
+                    return prompt_tokens, 0
+
+            assert best_entry is not None
             self._l2_store.move_to_end(best_entry.key)
             best_entry.hit_count += 1
 
@@ -986,13 +1248,8 @@ class L1EvictionLatentArchiver:
                 if on_slot_evicted_fn is not None:
                     on_slot_evicted_fn(slot_id)
 
-            is_cuda = model is not None and next(model.parameters()).is_cuda
-            if is_cuda:
-                torch.cuda.synchronize(next(model.parameters()).device)
             t0 = time.perf_counter()
             need_expand = _swap_in_multi_segment_pinned_l2(model, slot_id, best_entry.l2_segments)
-            if is_cuda:
-                torch.cuda.synchronize(next(model.parameters()).device)
             swap_ms = (time.perf_counter() - t0) * 1000.0
             if need_expand and on_graph_expand_fn is not None:
                 on_graph_expand_fn()

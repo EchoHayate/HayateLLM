@@ -3748,11 +3748,309 @@ class AutoTieredHybridArchiver:
         return rew_t, int(s_t)
 
 
+class IncrementalWindowedAgentSession:
+    """Rolling O(1)-per-Turn Incremental Pure-Weight Window Sealer for Long-Horizon Multi-Turn Agents.
+
+    Instead of waiting for 32K eviction and compiling all 16 windows from scratch (`~15s`), seals each newly
+    accumulated `window_size` (`~1,800-2,000` tokens) incrementally in `~1.8s` while keeping all earlier windows
+    frozen (`0` historical re-computation, `0` historical weight re-fitting!), hot-updating `slot_id` in-place!
+    """
+
+    def __init__(
+        self,
+        runner_model: nn.Module,
+        *,
+        slot_id: int = 1,
+        hf_config=None,
+        sink_tokens: int = 4,
+        window_size: int = 1800,
+        candidate_ratios: tuple[float, ...] = (0.30,),
+        polish_steps: int = 8,
+        max_train_probes: int = 2048,
+        seed: int = 20261229,
+    ) -> None:
+        from tinyvllm.layers.rotary_embedding import _compute_inv_freq
+
+        self.model = runner_model
+        self.slot_id = int(slot_id)
+        self.sink_tokens = int(sink_tokens)
+        self.window_size = int(window_size)
+        self.candidate_ratios = tuple(float(x) for x in candidate_ratios)
+        self.polish_steps = int(polish_steps)
+        self.max_train_probes = int(max_train_probes)
+        self.seed = int(seed)
+
+        inner = getattr(runner_model, "model", runner_model)
+        self.inner = inner
+        self.layers = inner.layers
+        self.n_layers = len(self.layers)
+        sa0 = self.layers[0].self_attn
+        self.h_q = int(sa0.num_heads)
+        self.h_kv = int(sa0.num_kv_heads)
+        self.gqa = max(1, self.h_q // self.h_kv)
+        self.d = int(sa0.head_dim)
+        self.dev = next(runner_model.parameters()).device
+
+        t_cfg = getattr(hf_config, "text_config", hf_config) if hf_config is not None else None
+        rope_scaling = getattr(t_cfg, "rope_scaling", None) if t_cfg is not None else None
+        raw_theta = getattr(t_cfg, "rope_theta", None) if t_cfg is not None else None
+        if raw_theta is None and isinstance(rope_scaling, dict):
+            raw_theta = rope_scaling.get("rope_theta", None)
+        rope_theta = float(raw_theta) if raw_theta is not None else 1000000.0
+        self.inv_freq = _compute_inv_freq(self.d, rope_theta, rope_scaling).to(device=self.dev, dtype=torch.float32).contiguous()
+
+        self.rng_g = torch.Generator(device=self.dev)
+        self.rng_g.manual_seed(self.seed)
+
+        self.sink_initialized = False
+        self.sink_ids: list[int] = []
+        self.sink_ks: list[torch.Tensor] = []
+        self.sink_vs: list[torch.Tensor] = []
+        self.comp_accum: list[CompiledWindowedWeightLayer] = []
+        self.per_layer_slices: list[list[PackedLayerWeightSlice]] = [[] for _ in range(self.n_layers)]
+        self.unrot_sketches: list[list[torch.Tensor]] = [[] for _ in range(self.n_layers)]
+        self.sealed_tokens: int = 0
+        self.live_tail_tokens: list[int] = []
+        self.window_seal_seconds: list[float] = []
+
+    def _init_sink(self, init_sink_ids: list[int]) -> None:
+        with torch.inference_mode(False), torch.no_grad():
+            s_in = torch.tensor(init_sink_ids, dtype=torch.long, device=self.dev)
+            s_pos = torch.arange(len(init_sink_ids), dtype=torch.long, device=self.dev)
+            h_s = self.inner.embed_tokens(s_in)
+            res_s = None
+            for layer in self.layers:
+                sa = layer.self_attn
+                if res_s is None:
+                    res_s = h_s
+                    norm_s = layer.input_layernorm(h_s)
+                else:
+                    norm_s, res_s = layer.input_layernorm(h_s, res_s)
+                qkv_s = sa.qkv_proj(norm_s)
+                qs, ks, vs = qkv_s.split([sa.q_size, sa.kv_size, sa.kv_size], dim=-1)
+                if getattr(sa, "q_norm", None) is not None and getattr(sa, "k_norm", None) is not None:
+                    qs = sa.q_norm(qs.view(-1, self.h_q, self.d)).view(qs.shape)
+                    ks = sa.k_norm(ks.view(-1, self.h_kv, self.d)).view(ks.shape)
+                qs_rot, ks_rot = sa.rotary_emb(s_pos, qs.clone(), ks.clone())
+                sk_t = ks_rot.view(len(init_sink_ids), self.h_kv, self.d).permute(1, 0, 2).to(torch.bfloat16).contiguous()
+                sv_t = vs.view(len(init_sink_ids), self.h_kv, self.d).permute(1, 0, 2).to(torch.bfloat16).contiguous()
+                self.sink_ks.append(sk_t)
+                self.sink_vs.append(sv_t)
+                self.comp_accum.append(
+                    CompiledWindowedWeightLayer(
+                        self.h_q,
+                        self.h_kv,
+                        self.d,
+                        self.inv_freq,
+                        sk_t,
+                        sv_t,
+                        max_windows=32,
+                        max_total_neurons_per_layer=65536,
+                        lag_cap=32768,
+                        use_true_window_spans=True,
+                        device=self.dev,
+                    )
+                )
+                q4 = qs_rot.view(1, len(init_sink_ids), self.h_q, self.d).transpose(1, 2)
+                k4 = ks_rot.view(1, len(init_sink_ids), self.h_kv, self.d).transpose(1, 2).repeat_interleave(self.gqa, dim=1)
+                v4 = vs.view(1, len(init_sink_ids), self.h_kv, self.d).transpose(1, 2).repeat_interleave(self.gqa, dim=1)
+                att_s = F.scaled_dot_product_attention(q4, k4, v4, is_causal=True).transpose(1, 2).reshape(len(init_sink_ids), self.h_q * self.d)
+                o_s = sa.o_proj(att_s)
+                norm_m, res_s = layer.post_attention_layernorm(o_s, res_s)
+                h_s = layer.mlp(norm_m)
+        self.sink_ids = list(init_sink_ids)
+        self.sealed_tokens = len(init_sink_ids)
+        self.sink_initialized = True
+
+    def _seal_one_window(self, w_ids: list[int], *, echo_bridge_ids: list[int] | None = None, generic_q_ids: list[int] | None = None) -> float:
+        import time as _time
+        from tinyvllm.lora.streaming_lsm_kv_field import combine_neural_field_with_live_kv
+
+        t_w = len(w_ids)
+        cur_clock = self.sealed_tokens
+        end_clock = cur_clock + t_w
+        br = list(echo_bridge_ids) if echo_bridge_ids is not None else w_ids[: min(8, t_w)]
+        step_g = max(1, t_w // 64)
+        gq = list(generic_q_ids) if generic_q_ids is not None else w_ids[::step_g][:64]
+        comb = w_ids + br + w_ids + gq
+        tot_len = len(comb)
+        n_echo = tot_len - t_w
+
+        if self.dev.type == "cuda":
+            torch.cuda.current_stream(self.dev).synchronize()
+        t0 = _time.perf_counter()
+
+        with torch.inference_mode(False):
+            inp_t = torch.tensor(comb, dtype=torch.long, device=self.dev)
+            pos_t = torch.arange(cur_clock, cur_clock + tot_len, dtype=torch.long, device=self.dev)
+            pos_c_1d = torch.arange(cur_clock, end_clock, dtype=torch.long, device=self.dev)
+            u_c_1d = torch.arange(t_w, dtype=torch.int32, device=self.dev)
+            pos_e_1d = torch.arange(end_clock, cur_clock + tot_len, dtype=torch.long, device=self.dev)
+            u_e_1d = torch.arange(n_echo, dtype=torch.int32, device=self.dev).clamp(max=64)
+
+            probe_p1 = torch.randint(2, 128, (n_echo,), generator=self.rng_g, device=self.dev, dtype=torch.long) + end_clock
+            probe_p2 = torch.randint(128, 3072, (n_echo,), generator=self.rng_g, device=self.dev, dtype=torch.long) + end_clock
+            probe_p3 = torch.randint(3072, 10240, (n_echo,), generator=self.rng_g, device=self.dev, dtype=torch.long) + end_clock
+
+            with torch.no_grad():
+                ang_e = (-float(end_clock)) * self.inv_freq
+                cos_neg_e = torch.cat([ang_e.cos(), ang_e.cos()], dim=-1)
+                sin_neg_e = torch.cat([ang_e.sin(), ang_e.sin()], dim=-1)
+                h_cur = self.inner.embed_tokens(inp_t)
+                res_cur = None
+
+            for l_i, layer in enumerate(self.layers):
+                sa = layer.self_attn
+                comp_mod = self.comp_accum[l_i]
+                with torch.no_grad():
+                    if res_cur is None:
+                        res_cur = h_cur
+                        normed = layer.input_layernorm(h_cur)
+                    else:
+                        normed, res_cur = layer.input_layernorm(h_cur, res_cur)
+                    qkv = sa.qkv_proj(normed)
+                    q_raw, k_raw, v_raw = qkv.split([sa.q_size, sa.kv_size, sa.kv_size], dim=-1)
+                    if getattr(sa, "q_norm", None) is not None and getattr(sa, "k_norm", None) is not None:
+                        q_raw = sa.q_norm(q_raw.view(-1, self.h_q, self.d)).view(q_raw.shape)
+                        k_raw = sa.k_norm(k_raw.view(-1, self.h_kv, self.d)).view(k_raw.shape)
+                    q_rot_flat, k_rot_flat = sa.rotary_emb(pos_t, q_raw.clone(), k_raw.clone())
+                    q_rot_4d = q_rot_flat.view(1, tot_len, self.h_q, self.d).transpose(1, 2)
+                    k_rot_4d = k_rot_flat.view(1, tot_len, self.h_kv, self.d).transpose(1, 2)
+                    v_4d = v_raw.view(1, tot_len, self.h_kv, self.d).transpose(1, 2)
+
+                    k_win = k_rot_4d[0, :, :t_w, :].float()
+                    v_win = v_4d[0, :, :t_w, :].float()
+                    q_echo_3d = q_raw[t_w:].view(n_echo, self.h_q, self.d)
+                    u_step = max(1, n_echo // 64)
+                    my_usk = q_echo_3d[::u_step][:64].permute(1, 0, 2).contiguous()
+
+                    qr1 = _rotate_delta_pytorch(q_echo_3d, probe_p1.float(), self.inv_freq)
+                    qr2 = _rotate_delta_pytorch(q_echo_3d, probe_p2.float(), self.inv_freq)
+                    qr3 = _rotate_delta_pytorch(q_echo_3d, probe_p3.float(), self.inv_freq)
+                    q_list = [qr1.permute(1, 0, 2).float(), qr2.permute(1, 0, 2).float(), qr3.permute(1, 0, 2).float()]
+                    if self.unrot_sketches[l_i]:
+                        off_u = torch.cat(self.unrot_sketches[l_i], dim=1)
+                        n_off = int(off_u.shape[1])
+                        po = torch.randint(2, 6144, (n_off,), generator=self.rng_g, device=self.dev, dtype=torch.long) + end_clock
+                        qro = _rotate_delta_pytorch(off_u.permute(1, 0, 2), po.float(), self.inv_freq)
+                        q_list.append(qro.permute(1, 0, 2).float())
+
+                    q_cat = torch.cat(q_list, dim=1).view(self.h_kv, self.gqa * sum(int(x.shape[1]) for x in q_list), self.d)
+                    tot_q = int(q_cat.shape[1])
+                    perm = torch.randperm(tot_q, generator=self.rng_g, device=self.dev)
+                    n_vl = min(512, max(32, tot_q // 6))
+                    n_tr = min(self.max_train_probes, tot_q - n_vl)
+                    q_tr_b = q_cat.index_select(1, perm[:n_tr])
+                    q_vl_b = q_cat.index_select(1, perm[n_tr : n_tr + n_vl])
+                    q_vl_b = q_vl_b + torch.randn(q_vl_b.shape, generator=self.rng_g, device=self.dev, dtype=q_vl_b.dtype) * (
+                        0.05 * q_vl_b.std(dim=(1, 2), keepdim=True).clamp(min=1e-4)
+                    )
+                    sk_stack = q_tr_b[:, : min(48, n_tr), :].clone()
+
+                wk_canon, wb_heads, wv_heads, _ = seal_window_layer_batched_omp_fast(
+                    k_win,
+                    v_win,
+                    q_tr_b,
+                    q_vl_b,
+                    cos_neg_e,
+                    sin_neg_e,
+                    rel_error_tol=(0.040 if len(self.candidate_ratios) > 1 else 0.0),
+                    candidate_ratios=self.candidate_ratios,
+                    polish_steps=self.polish_steps,
+                )
+
+                with torch.no_grad():
+                    qc_3d = q_rot_4d[0, :, :t_w, :].permute(1, 0, 2).contiguous()
+                    mu_p_3d, lse_p_2d = comp_mod.forward_fused(qc_3d, pos_c_1d, u_c_1d, has_active_live_tail=False, sm_scale=sa.scaling)
+                    mu_prev = mu_p_3d.permute(1, 0, 2).unsqueeze(0).float()
+                    ell_prev = lse_p_2d.permute(1, 0).unsqueeze(0).unsqueeze(-1).float()
+                    attn_c = combine_neural_field_with_live_kv(
+                        q_rot_4d[:, :, :t_w, :], mu_prev, ell_prev, k_rot_4d[:, :, :t_w, :], v_4d[:, :, :t_w, :],
+                        is_causal_local=True, scale=sa.scaling,
+                    )
+                    sl_l = PackedLayerWeightSlice.from_head_lists(
+                        1, cur_clock, end_clock, wk_canon, wb_heads, wv_heads, sk_stack, unrot_q_sketch=my_usk
+                    )
+                    comp_mod.append_packed_window(sl_l)
+                    self.per_layer_slices[l_i].append(sl_l)
+                    self.unrot_sketches[l_i].append(my_usk)
+
+                    qe_3d = q_rot_4d[0, :, t_w:, :].permute(1, 0, 2).contiguous()
+                    mu_n_3d, lse_n_2d = comp_mod.forward_fused(qe_3d, pos_e_1d, u_e_1d, has_active_live_tail=False, sm_scale=sa.scaling)
+                    mu_now = mu_n_3d.permute(1, 0, 2).unsqueeze(0).float()
+                    ell_now = lse_n_2d.permute(1, 0).unsqueeze(0).unsqueeze(-1).float()
+                    attn_e = combine_neural_field_with_live_kv(
+                        q_rot_4d[:, :, t_w:, :], mu_now, ell_now, k_rot_4d[:, :, t_w:, :], v_4d[:, :, t_w:, :],
+                        is_causal_local=True, scale=sa.scaling,
+                    )
+                    attn_both = torch.cat([attn_c, attn_e], dim=2).transpose(1, 2).contiguous().reshape(tot_len, self.h_q * self.d)
+                    o_all = sa.o_proj(attn_both)
+                    norm_m, res_cur = layer.post_attention_layernorm(o_all, res_cur)
+                    h_cur = layer.mlp(norm_m)
+
+        if self.dev.type == "cuda":
+            torch.cuda.current_stream(self.dev).synchronize()
+        dt = _time.perf_counter() - t0
+        self.sealed_tokens = end_clock
+        self.window_seal_seconds.append(round(dt, 3))
+        return dt
+
+    def current_receipt(self) -> WindowedExpFieldReceipt:
+        return WindowedExpFieldReceipt(
+            num_layers=self.n_layers,
+            num_q_heads=self.h_q,
+            num_kv_heads=self.h_kv,
+            head_dim=self.d,
+            logical_tokens=self.sealed_tokens,
+            window_size=self.window_size,
+            per_layer_sink_k=self.sink_ks,
+            per_layer_sink_v=self.sink_vs,
+            per_layer_slices=self.per_layer_slices,
+        )
+
+    def append_turn_tokens(
+        self,
+        new_tokens: Sequence[int],
+        *,
+        echo_bridge_ids: list[int] | None = None,
+        generic_q_ids: list[int] | None = None,
+        sync_slot: bool = True,
+    ) -> dict:
+        """Append new turn tokens; seals each completed `window_size` chunk incrementally in O(1) time!"""
+        self.live_tail_tokens.extend(int(t) for t in new_tokens)
+        if not self.sink_initialized:
+            if len(self.live_tail_tokens) < self.sink_tokens + 16:
+                return {"newly_sealed_windows": 0, "total_sealed_windows": 0, "live_tail_len": len(self.live_tail_tokens)}
+            self._init_sink(self.live_tail_tokens[: self.sink_tokens])
+            self.live_tail_tokens = self.live_tail_tokens[self.sink_tokens :]
+
+        sealed_now = 0
+        new_times: list[float] = []
+        while len(self.live_tail_tokens) >= self.window_size:
+            w_chunk = self.live_tail_tokens[: self.window_size]
+            self.live_tail_tokens = self.live_tail_tokens[self.window_size :]
+            dt = self._seal_one_window(w_chunk, echo_bridge_ids=echo_bridge_ids, generic_q_ids=generic_q_ids)
+            sealed_now += 1
+            new_times.append(round(dt, 3))
+
+        if sealed_now > 0 and sync_slot and getattr(self.model, "_windowed_exp_field_pools", None):
+            load_windowed_receipt_into_slot(self.model, self.slot_id, self.current_receipt())
+
+        return {
+            "newly_sealed_windows": sealed_now,
+            "new_window_seconds": new_times,
+            "total_sealed_windows": len(self.per_layer_slices[0]),
+            "sealed_tokens": self.sealed_tokens,
+            "live_tail_len": len(self.live_tail_tokens),
+        }
+
+
 __all__ = [
     "ArchivedWindowedWeightEntry",
     "AutoTieredHybridArchiver",
     "CompiledWindowedWeightLayer",
     "HybridLatentAndPureWeightPool",
+    "IncrementalWindowedAgentSession",
     "MultiSlotWindowedExpFieldPool",
     "WindowedExpFieldL1EvictionArchiver",
     "WindowedExpFieldReceipt",
