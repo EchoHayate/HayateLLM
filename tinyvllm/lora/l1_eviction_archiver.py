@@ -179,18 +179,23 @@ def compile_paged_l1_kv_zero_forward(
         grp_k_shifted: list[torch.Tensor] = []
         grp_v_full: list[torch.Tensor] = []
         for l_idx in range(g_start, g_end):
+            if kv_cache.element_size() == 1:
+                k_blk = kv_cache[0, l_idx].view(torch.uint8).index_select(0, blk_idx).view(kv_cache.dtype)
+                v_blk = kv_cache[1, l_idx].view(torch.uint8).index_select(0, blk_idx).view(kv_cache.dtype)
+            else:
+                k_blk = kv_cache[0, l_idx].index_select(0, blk_idx)
+                v_blk = kv_cache[1, l_idx].index_select(0, blk_idx)
             k_raw = (
-                kv_cache[0, l_idx]
-                .index_select(0, blk_idx)
-                .reshape(cap, n_kv, h_dim)[:n_tok]
-                .permute(1, 0, 2)
-            )
-            v_full = (
-                kv_cache[1, l_idx]
-                .index_select(0, blk_idx)
-                .reshape(cap, n_kv, h_dim)[:n_tok]
+                k_blk.reshape(cap, n_kv, h_dim)[:n_tok]
                 .permute(1, 0, 2)
                 .float()
+                .nan_to_num(0.0, posinf=448.0, neginf=-448.0)
+            )
+            v_full = (
+                v_blk.reshape(cap, n_kv, h_dim)[:n_tok]
+                .permute(1, 0, 2)
+                .float()
+                .nan_to_num(0.0, posinf=448.0, neginf=-448.0)
             )
             grp_k_shifted.append(fold_inverse_rope_into_keys(k_raw, c_neg, s_neg))
             grp_v_full.append(v_full)
@@ -802,7 +807,16 @@ class L1EvictionLatentArchiver:
         cap = len(block_ids) * bs
         n_tok = int(num_tokens)
 
-        k_raw = kv_cache[0, mid_l].index_select(0, blk_idx).reshape(cap, n_kv, h_dim)[:n_tok].permute(1, 0, 2)
+        if kv_cache.element_size() == 1:
+            k_mid_blk = kv_cache[0, mid_l].view(torch.uint8).index_select(0, blk_idx).view(kv_cache.dtype)
+        else:
+            k_mid_blk = kv_cache[0, mid_l].index_select(0, blk_idx)
+        k_raw = (
+            k_mid_blk.reshape(cap, n_kv, h_dim)[:n_tok]
+            .permute(1, 0, 2)
+            .float()
+            .nan_to_num(0.0, posinf=448.0, neginf=-448.0)
+        )
         k_orig = fold_inverse_rope_into_keys(k_raw, cos_neg.to(dev, torch.float32), sin_neg.to(dev, torch.float32)).float()
 
         # Reconstruct compressed keys at mid_l across 1..C segments

@@ -2124,8 +2124,10 @@ def store_kvcache(
         if bool(valid.any().item()):
             idx = slot_mapping[valid].to(torch.long)
             if _FP8_E4M3_DTYPE is not None and k_cache.dtype == _FP8_E4M3_DTYPE:
-                k_cache.view(-1, num_heads, head_dim)[idx] = key[valid].clamp(-448.0, 448.0).to(dtype=k_cache.dtype)
-                v_cache.view(-1, num_heads, head_dim)[idx] = value[valid].clamp(-448.0, 448.0).to(dtype=v_cache.dtype)
+                k_f8 = key[valid].float().nan_to_num(0.0, posinf=448.0, neginf=-448.0).clamp(-448.0, 448.0).to(dtype=k_cache.dtype)
+                v_f8 = value[valid].float().nan_to_num(0.0, posinf=448.0, neginf=-448.0).clamp(-448.0, 448.0).to(dtype=v_cache.dtype)
+                k_cache.view(torch.uint8).view(-1, num_heads, head_dim)[idx] = k_f8.view(torch.uint8)
+                v_cache.view(torch.uint8).view(-1, num_heads, head_dim)[idx] = v_f8.view(torch.uint8)
             else:
                 k_cache.view(-1, num_heads, head_dim)[idx] = key[valid].to(dtype=k_cache.dtype)
                 v_cache.view(-1, num_heads, head_dim)[idx] = value[valid].to(dtype=v_cache.dtype)
