@@ -30,9 +30,12 @@ def _engine_core_worker_main(
             kw = dict(engine_kwargs or {})
             model_path = kw.pop("model_path")
             use_win_exp = bool(kw.get("windowed_exp_field_mode", False))
+            use_hyb = bool(kw.get("auto_tiered_hybrid_mode", False))
             eng = LLMEngine(model_path, **kw)
             if archiver_kwargs:
-                if use_win_exp:
+                if use_hyb:
+                    eng.enable_auto_tiered_hybrid_archiver(**archiver_kwargs)
+                elif use_win_exp:
                     eng.enable_l1_eviction_windowed_exp_field_archiver(**archiver_kwargs)
                 else:
                     eng.enable_l1_eviction_latent_archiver(**archiver_kwargs)

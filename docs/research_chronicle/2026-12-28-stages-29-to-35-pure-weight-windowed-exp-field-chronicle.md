@@ -49,3 +49,9 @@
   2. **多卡 `TP=2` 在线自动纯权重归档与跨进程 `L2→L0` 唤醒**：在双卡 A100（`TP=2`）紧显存 `max_slots=1` 下自动后台归档两部集群手册，直命 `L0` 与跨进程镜像唤醒分别精确召回 `TP2-OMEGA-88412` 与 `TP2-SIGMA-33109`；
   3. **CLI 与多进程流式打通**：`hayate-serve --windowed-pure-weight`、`MultiprocessAsyncLLMEngine` 流式生成以及 `python example.py --demo windowed-pure-weight`（精确召回 `HAYATE-7741-OMEGA`）全链路通过；
   4. **真-Q 探针因果定律（诚实负结果 + 单趟极速真-Q）**：实测发现第一遍因果 Prefill 按 16 词步长抽样 `Q`（`9.68s`）在精确密码上仅 `17.0%`、`LongBench N=200` 仅 `37.66%`——因第一遍因果掩码阻断了词元向同行后续密码的注意力且稀疏抽样漏掉 93.75% 罕见实体；反之保留 100% 全词回声覆盖并砍掉三档重复试算的 **单趟 `Turbo Echo True-Q`** 将编译提速 **`2.43×`（`37.98s → 15.61s`）**，100 题达 **`79/100 (79.0%)`** vs `Full KV` `81.0%`（$p = 0.6875$，双跳 `20/20`），`LongBench` 四子集达 **`44.10%`**（`multifieldqa_en` `55.97%` vs `56.15%`，`hotpotqa` `55.32%` vs `52.54%`，$p = 0.3323$）。
+
+## Stage 36：默认摘除跳采因果草图、在线 `True-Q` + `Stage-3 KL` 熔断 + `L3` 持久化与单引擎热度自动升档（`v0.4.1 Polish`）
+- **终审收口与真机核验**（[`verify_online_true_q_l3_kl_and_hybrid_tiering.py`](../../experiments/hierarchical_cache_bench/verify_online_true_q_l3_kl_and_hybrid_tiering.py) · [`online-true-q-l3-kl-and-hybrid-tiering-verify.json`](../../artifacts/hierarchical_cache_v1/online-true-q-l3-kl-and-hybrid-tiering-verify.json)）：
+  1. **摘除默认跳采因果 $Q$ 草图 + 在线 `Turbo Echo True-Q`**：默认关闭 `windowed_exp_field_enable_pass1_q_sketch`（`pre_rope_q_sketch=None`，立省 `~1+ GiB` 显存），在线淘汰归档器默认走 `Turbo Echo True-Q`（同时修复 PyTorch 2.6+ CUDA Graph 捕获后默认 RNG 偏移报错与无 `flash-attn` 环境下的 CUDA Graph 分页解码回退）；A100 真机在真实 L1 淘汰后 `16` 个独立密码直命 `L0` 达 **`16/16 = 100.0%`**（对比旧跳采草图 `17.0%`）；
+  2. **补齐纯权重 `Stage-3` 微探针注意力熔断与 `L3` NVMe 磁盘持久化（SHA-256 校验）**：欠配额压损超阈值时自动触发熔断保留 `L1`，落盘产物跨重启自动校验 SHA-256 并唤醒回 `L0`（篡改字节即刻抛错拦截）；
+  3. **单实例统一混合池与按热度自动升档（`--auto-tiered-hybrid`）**：`HybridLatentAndPureWeightPool` 在同一静态 CUDA Graph 内无分支复用 `Modality B` 薄目录池（`1..S_thin`）与 `O(W)` 纯权重池（`> S_thin`），实现 `1-Hit` 留 `L1` $\to$ `2-Hit` 秒编薄目录（$K=2$ 回本）$\to$ 高频命中自动升档 `O(W)` 纯权重并释放薄目录槽位（A100 真机 Hits 1–4 精确召回率 `100%`）。

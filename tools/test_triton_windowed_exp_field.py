@@ -441,6 +441,250 @@ class TestTritonWindowedExpField(unittest.TestCase):
         self.assertIn("--windowed-pure-weight", (repo_root / "tinyvllm/entrypoints/openai_server.py").read_text("utf-8"))
         self.assertIn("windowed-pure-weight", (repo_root / "example.py").read_text("utf-8"))
 
+    def test_pass1_q_sketch_disabled_by_default_and_l3_kl_circuit_breaker_plus_true_q_echo(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from torch import nn
+        from tinyvllm.config import Config
+        from tinyvllm.layers.attention import Attention
+        from tinyvllm.layers.layernorm import RMSNorm
+        from tinyvllm.layers.rotary_embedding import get_rope
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            WindowedExpFieldL1EvictionArchiver,
+            install_windowed_exp_field_pools,
+            load_windowed_receipt_from_l3,
+            save_windowed_receipt_to_l3,
+        )
+
+        torch.manual_seed(707)
+        with tempfile.TemporaryDirectory() as tmp:
+            import json
+            (Path(tmp) / "config.json").write_text(
+                json.dumps({"model_type": "qwen3", "max_position_embeddings": 32768, "hidden_size": 256, "num_attention_heads": 4, "num_key_value_heads": 2, "num_hidden_layers": 1}),
+                encoding="utf-8",
+            )
+            cfg = Config(model=tmp, windowed_exp_field_mode=True, latent_dir_max_slots=2)
+            self.assertFalse(cfg.windowed_exp_field_enable_pass1_q_sketch)
+
+            d = 64
+            h_q, h_kv = 4, 2
+            hidden = h_q * d
+
+            class _MiniSelfAttn(nn.Module):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self.num_heads = h_q
+                    self.num_kv_heads = h_kv
+                    self.head_dim = d
+                    self.q_size = h_q * d
+                    self.kv_size = h_kv * d
+                    self.scaling = 1.0 / math.sqrt(float(d))
+                    self.qkv_proj = nn.Linear(hidden, self.q_size + 2 * self.kv_size, bias=False)
+                    self.o_proj = nn.Linear(self.q_size, hidden, bias=False)
+                    self.q_norm = RMSNorm(d, eps=1e-6)
+                    self.k_norm = RMSNorm(d, eps=1e-6)
+                    self.rotary_emb = get_rope(d, rotary_dim=d, max_position=4096, base=1000000.0)
+                    self.attn = Attention(num_heads=h_q, head_dim=d, scale=self.scaling, num_kv_heads=h_kv)
+
+            class _MiniLayer(nn.Module):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self.input_layernorm = RMSNorm(hidden, eps=1e-6)
+                    self.self_attn = _MiniSelfAttn()
+                    self.post_attention_layernorm = RMSNorm(hidden, eps=1e-6)
+                    self.mlp = nn.Sequential(nn.Linear(hidden, hidden, bias=False), nn.SiLU(), nn.Linear(hidden, hidden, bias=False))
+
+            class _MiniInner(nn.Module):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self.embed_tokens = nn.Embedding(512, hidden)
+                    self.layers = nn.ModuleList([_MiniLayer()])
+
+            class _MiniCausalLM(nn.Module):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self.model = _MiniInner()
+
+            lm = _MiniCausalLM().to(torch.float32)
+            install_windowed_exp_field_pools(lm, max_slots=2, max_windows_per_slot=4, max_neurons_per_slot_head=128)
+            kv_cache = torch.randn(2, 1, 4, 64, h_kv, d, dtype=torch.bfloat16) * 0.8
+
+            l3_dir = Path(tmp) / "l3_pure_weights"
+            arch = WindowedExpFieldL1EvictionArchiver(
+                max_l0_slots=1,
+                max_l2_entries=2,
+                min_archive_tokens=48,
+                keep_tail_tokens=8,
+                sink_tokens=4,
+                window_size=40,
+                neurons_per_window_head=24,
+                polish_steps=3,
+                use_omp=True,
+                use_true_q_echo=True,
+                enable_kl_circuit_breaker=False,
+                l3_cache_dir=str(l3_dir),
+            )
+            pref = [5 + (i % 120) for i in range(84)]
+            ent = arch.archive_victim_from_kv_cache(
+                key="true_q_doc",
+                prefix_tokens=pref,
+                block_ids=[0, 1],
+                num_tokens=len(pref),
+                kv_cache=kv_cache,
+                model=lm,
+                num_q_heads=h_q,
+            )
+            self.assertIsNotNone(ent)
+            self.assertEqual(arch.stats["true_q_echo_compiles"], 1)
+            self.assertEqual(arch.stats["l3_saves"], 1)
+            self.assertGreater(ent.segment_tokens_used, 0)
+
+            # Restart fresh archiver pointing at same L3 NVMe directory -> reloads & verifies SHA256!
+            lm_fresh = _MiniCausalLM().to(torch.float32)
+            install_windowed_exp_field_pools(lm_fresh, max_slots=2, max_windows_per_slot=4, max_neurons_per_slot_head=128)
+            arch_restarted = WindowedExpFieldL1EvictionArchiver(
+                max_l0_slots=1,
+                max_l2_entries=2,
+                min_archive_tokens=48,
+                l3_cache_dir=str(l3_dir),
+            )
+            rew, sl_id = arch_restarted.match_and_promote_if_needed(pref + [321, 322], model=lm_fresh)
+            self.assertEqual(sl_id, 1)
+            self.assertEqual(rew, [321, 322])
+            self.assertEqual(arch_restarted.stats["l3_reloads"], 1)
+
+            # Tamper guard on L3 file must raise ValueError on SHA256 mismatch
+            pt_file = save_windowed_receipt_to_l3(l3_dir, "tamper_test", pref, arch_restarted._store["true_q_doc"].cpu_backup)
+            raw_bytes = bytearray(pt_file.read_bytes())
+            raw_bytes[-4] ^= 0xFF
+            pt_file.write_bytes(bytes(raw_bytes))
+            with self.assertRaises(ValueError):
+                load_windowed_receipt_from_l3(pt_file)
+
+            # Stage-3 Probe Attention-KL Circuit Breaker trips when severely under-provisioned on sharp KV
+            kv_sharp = torch.randn(2, 1, 4, 64, h_kv, d, dtype=torch.bfloat16) * 3.5
+            arch_strict = WindowedExpFieldL1EvictionArchiver(
+                max_l0_slots=1,
+                max_l2_entries=2,
+                min_archive_tokens=48,
+                window_size=90,
+                neurons_per_window_head=2,
+                polish_steps=0,
+                use_omp=False,
+                use_true_q_echo=False,
+                enable_kl_circuit_breaker=True,
+                max_probe_kl_bits=0.02,
+            )
+            rejected = arch_strict.archive_victim_from_kv_cache(
+                key="high_entropy_bad",
+                prefix_tokens=list(range(10, 10 + 96)),
+                block_ids=[0, 1],
+                num_tokens=96,
+                kv_cache=kv_sharp,
+                model=lm,
+                num_q_heads=h_q,
+            )
+            self.assertIsNone(rejected)
+            self.assertEqual(arch_strict.stats["kl_circuit_breaker_trips"], 1)
+
+    def test_hybrid_thin_dir_and_pure_weight_pool_plus_auto_hot_promotion(self) -> None:
+        from torch import nn
+        from tinyvllm.layers.attention import Attention
+        from tinyvllm.lora.triton_windowed_exp_field import (
+            AutoTieredHybridArchiver,
+            install_hybrid_thin_and_pure_weight_pools,
+        )
+        from tinyvllm.utils.context import reset_context, set_context
+
+        torch.manual_seed(808)
+        d = 128
+
+        class _ToySA(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.attn = Attention(num_heads=8, head_dim=d, scale=1.0 / math.sqrt(float(d)), num_kv_heads=2)
+
+        class _ToyLayer(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.self_attn = _ToySA()
+
+        class _ToyInner(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.layers = nn.ModuleList([_ToyLayer()])
+
+        class _ToyHybridModel(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.model = _ToyInner()
+                self.p = nn.Parameter(torch.zeros(1))
+
+        m = _ToyHybridModel()
+        hyb_pools = install_hybrid_thin_and_pure_weight_pools(
+            m,
+            thin_max_slots=2,
+            pure_max_slots=2,
+            layer_group_size=1,
+            num_blocks_per_group=16,
+            block_size=64,
+            max_blocks_per_slot=4,
+            max_rank=32,
+            max_windows_per_slot=4,
+            max_neurons_per_slot_head=64,
+        )
+        self.assertEqual(len(hyb_pools), 1)
+
+        arch = AutoTieredHybridArchiver(
+            thin_max_l0_slots=2,
+            pure_max_l0_slots=2,
+            min_archive_tokens=64,
+            keep_tail_tokens=8,
+            promote_pure_weight_hits=3,
+            thin_rank=32,
+            pure_window_size=60,
+            pure_neurons_per_window_head=20,
+            pure_polish_steps=2,
+        )
+        kv_cache = torch.randn(2, 1, 4, 64, 2, d, dtype=torch.bfloat16) * 0.4
+        pref = list(range(200, 200 + 128))
+        ent = arch.archive_victim_from_kv_cache(
+            key="tenant_hot",
+            prefix_tokens=pref,
+            block_ids=[0, 1],
+            num_tokens=128,
+            kv_cache=kv_cache,
+            model=m,
+            num_q_heads=8,
+        )
+        self.assertIsNotNone(ent)
+
+        # Hits 1 & 2 serve from Modality B Thin-Dir (`slot_id in [1..2]`)
+        _, s_hit1 = arch.match_and_promote_if_needed(pref + [11], model=m)
+        _, s_hit2 = arch.match_and_promote_if_needed(pref + [12], model=m)
+        self.assertIn(s_hit1, (1, 2))
+        self.assertEqual(s_hit1, s_hit2)
+        self.assertEqual(arch.stats["pure_weight_promotions"], 0)
+
+        # Hit 3 crosses `promote_pure_weight_hits=3` -> automatically promotes to O(W) Pure-Weight (`slot_id > 2`)!
+        rew3, s_hit3 = arch.match_and_promote_if_needed(pref + [13, 14], model=m)
+        self.assertGreater(s_hit3, 2)
+        self.assertEqual(rew3, [13, 14])
+        self.assertEqual(arch.stats["pure_weight_promotions"], 1)
+
+        # Verify mixed decode batch `[thin_slot=1, inactive=0, pure_slot=s_hit3]` runs cleanly in one forward!
+        q_dec = torch.randn(3, 8, d, dtype=torch.bfloat16)
+        o_loc = torch.randn(3, 1, 8, d, dtype=torch.bfloat16) * 0.2
+        lse_loc = torch.randn(3, 8, 1, dtype=torch.float32)
+        slot_vec = torch.tensor([1, 0, s_hit3], dtype=torch.int64)
+        set_context(False, context_lens=torch.tensor([10, 10, 10], dtype=torch.int32))
+        try:
+            merged = hyb_pools[0].merge_decode_cudagraph_safe(q_dec, o_loc, lse_loc, slot_vec, 1.0 / math.sqrt(float(d)))
+        finally:
+            reset_context()
+        self.assertEqual(tuple(merged.shape), (3, 1, 8, d))
+        self.assertTrue(torch.equal(merged[1], o_loc[1]))
+
 
 if __name__ == "__main__":
     unittest.main()

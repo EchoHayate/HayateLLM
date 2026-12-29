@@ -4369,6 +4369,10 @@ class LLMEngine:
         polish_steps: int = 8,
         use_omp: bool = True,
         adaptive_head_ratios: bool = True,
+        use_true_q_echo: bool = True,
+        enable_kl_circuit_breaker: bool = False,
+        max_probe_kl_bits: float = 0.90,
+        l3_cache_dir: str | None = None,
         async_background: bool = False,
         min_reuse_hits: int = 1,
         high_watermark_ratio: float = 0.65,
@@ -4392,6 +4396,10 @@ class LLMEngine:
             polish_steps=polish_steps,
             use_omp=use_omp,
             adaptive_head_ratios=adaptive_head_ratios,
+            use_true_q_echo=use_true_q_echo,
+            enable_kl_circuit_breaker=enable_kl_circuit_breaker,
+            max_probe_kl_bits=max_probe_kl_bits,
+            l3_cache_dir=l3_cache_dir,
             async_background=async_background,
             min_reuse_hits=min_reuse_hits,
             high_watermark_ratio=high_watermark_ratio,
@@ -4415,6 +4423,52 @@ class LLMEngine:
                 int(min_reuse_hits),
                 float(high_watermark_ratio),
             )
+        if getattr(self, "cpp_fast_engine", None) is not None:
+            self.cpp_fast_engine.core.set_auto_archive_policy(
+                True,
+                int(min_archive_tokens),
+                int(keep_tail_tokens),
+                int(min_reuse_hits),
+            )
+        return archiver
+
+    def enable_auto_tiered_hybrid_archiver(
+        self,
+        *,
+        max_l2_entries: int = 256,
+        min_archive_tokens: int = 4096,
+        keep_tail_tokens: int = 48,
+        promote_pure_weight_hits: int = 8,
+        l3_cache_dir: str | None = None,
+        async_background: bool = False,
+        min_reuse_hits: int = 2,
+        high_watermark_ratio: float = 0.70,
+    ):
+        from tinyvllm.lora.triton_windowed_exp_field import AutoTieredHybridArchiver
+
+        cfg = self.model_runner.config
+        thin_slots = int(getattr(cfg, "latent_dir_max_slots", 0))
+        pure_slots = int(getattr(cfg, "windowed_pure_weight_slots", 4))
+        if thin_slots <= 0 or not bool(getattr(cfg, "auto_tiered_hybrid_mode", False)):
+            raise ValueError(
+                "enable_auto_tiered_hybrid_archiver requires latent_dir_max_slots > 0 and auto_tiered_hybrid_mode=True"
+            )
+        archiver = AutoTieredHybridArchiver(
+            thin_max_l0_slots=thin_slots,
+            pure_max_l0_slots=pure_slots,
+            max_l2_entries=max_l2_entries,
+            min_archive_tokens=min_archive_tokens,
+            keep_tail_tokens=keep_tail_tokens,
+            promote_pure_weight_hits=promote_pure_weight_hits,
+            thin_rank=int(getattr(cfg, "latent_dir_max_rank", 384)),
+            thin_layer_group_size=int(getattr(cfg, "latent_dir_layer_group_size", 3)),
+            l3_cache_dir=l3_cache_dir,
+            async_background=async_background,
+            min_reuse_hits=min_reuse_hits,
+            high_watermark_ratio=high_watermark_ratio,
+        )
+        self.l1_eviction_archiver = archiver
+        self.model_runner._tp_local_archiver = archiver
         if getattr(self, "cpp_fast_engine", None) is not None:
             self.cpp_fast_engine.core.set_auto_archive_policy(
                 True,

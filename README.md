@@ -139,8 +139,10 @@ We explicitly benchmark regimes designed to **penalize** `HayateLLM` against `vL
 pip install -e .
 
 # 1. Launch Detached Multi-Process OpenAI-Compatible HTTP/SSE Server
-#    (Add --windowed-pure-weight for v0.4 Zero-SVD, Zero-Directory Pure-Weight Pool + 0ms Async BG Archival)
+#    (--windowed-pure-weight: v0.4 O(W) Pure-Weight Pool + Stage-3 KL Guard + optional --l3-cache-dir)
+#    (--auto-tiered-hybrid: unified 2-Hit Thin-Dir SVD -> Hot O(W) Pure-Weight promotion in one engine)
 hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver --windowed-pure-weight
+hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 16 --enable-auto-l1-archiver --auto-tiered-hybrid --l3-cache-dir ./l3_cache
 
 # 2. Run Offline Demos (Basic | JSON Schema + Speculative | v0.4 Windowed Pure-Weight | Thin-Dir Archive)
 python example.py --model Qwen/Qwen3-8B --demo basic

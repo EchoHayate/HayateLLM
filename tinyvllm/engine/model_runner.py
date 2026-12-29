@@ -2552,7 +2552,24 @@ class ModelRunner:
                     max_rank_cfg,
                 )
         if getattr(config, "latent_dir_max_slots", 0) > 0:
-            if getattr(config, "windowed_exp_field_mode", False):
+            if getattr(config, "auto_tiered_hybrid_mode", False):
+                from tinyvllm.lora.triton_windowed_exp_field import install_hybrid_thin_and_pure_weight_pools
+
+                install_hybrid_thin_and_pure_weight_pools(
+                    self.model,
+                    thin_max_slots=int(config.latent_dir_max_slots),
+                    pure_max_slots=int(getattr(config, "windowed_pure_weight_slots", 4)),
+                    layer_group_size=int(getattr(config, "latent_dir_layer_group_size", 3)),
+                    num_blocks_per_group=int(getattr(config, "latent_dir_num_blocks_per_group", 128)),
+                    block_size=self.block_size,
+                    max_blocks_per_slot=int(getattr(config, "latent_dir_max_blocks_per_slot", 32)),
+                    max_rank=int(getattr(config, "latent_dir_max_rank", 640)),
+                    max_segments_per_slot=int(getattr(config, "latent_dir_max_segments_per_slot", 12)),
+                    max_windows_per_slot=int(getattr(config, "windowed_exp_field_max_windows", 8)),
+                    max_neurons_per_slot_head=int(getattr(config, "windowed_exp_field_neurons_per_slot_head", 4096)),
+                    hf_config=config.hf_config,
+                )
+            elif getattr(config, "windowed_exp_field_mode", False):
                 from tinyvllm.lora.triton_windowed_exp_field import install_windowed_exp_field_pools
 
                 install_windowed_exp_field_pools(
@@ -6268,7 +6285,11 @@ class ModelRunner:
         quest_enabled = config.quest_top_k_blocks > 0
         summary_bytes = (2 * model_config.num_hidden_layers * num_kv_heads *
                          head_dim * elem_bytes) if quest_enabled else 0
-        win_exp_enabled = bool(getattr(config, "windowed_exp_field_mode", False)) and int(getattr(config, "latent_dir_max_slots", 0)) > 0
+        win_exp_enabled = (
+            bool(getattr(config, "windowed_exp_field_mode", False))
+            and bool(getattr(config, "windowed_exp_field_enable_pass1_q_sketch", False))
+            and int(getattr(config, "latent_dir_max_slots", 0)) > 0
+        )
         num_q_heads_local = int(model_config.num_attention_heads) // self.world_size
         q_sketch_spb = max(1, self.block_size // 16)
         q_sketch_bytes = (

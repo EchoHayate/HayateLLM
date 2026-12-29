@@ -1,0 +1,62 @@
+{
+  "study": "HayateLLM v0.4.1 Polish Hardware Verification (Online Turbo True-Q, Default 0-Sketch VRAM, Stage-3 KL Guard, SHA256 L3 NVMe Reload, & Auto-Tiered Thin-Dir -> Pure-Weight Promotion)",
+  "hardware": "NVIDIA A100 80GB PCIe",
+  "1_online_true_q_echo_l3_and_kl_guard": {
+    "default_pre_rope_q_sketch_is_none": true,
+    "dense_16_secret_hits": "16/16",
+    "dense_16_secret_acc_pct": 100.0,
+    "previous_falsified_stride16_q_sketch_acc_pct": 17.0,
+    "batch16_query_elapsed_seconds": 37.785,
+    "archiver_stats": {
+      "l1_eviction_archives": 3,
+      "async_bg_archives": 0,
+      "true_q_echo_compiles": 3,
+      "kl_circuit_breaker_trips": 0,
+      "l3_saves": 3,
+      "l3_reloads": 0,
+      "l0_direct_hits": 16,
+      "l2_to_l0_wakeups": 0,
+      "l1_hot_bypasses": 0,
+      "total_archive_seconds": 78.2987065371126,
+      "total_wakeup_ms": 0.0
+    },
+    "stage3_kl_circuit_breaker_trip_verified": true,
+    "l3_nvme_sha256_reload_verified": true,
+    "l3_reloaded_vault16_output": "OMEGA-90257<|im_end|>",
+    "l3_reloaded_stats": {
+      "l1_eviction_archives": 1,
+      "async_bg_archives": 0,
+      "true_q_echo_compiles": 1,
+      "kl_circuit_breaker_trips": 0,
+      "l3_saves": 1,
+      "l3_reloads": 1,
+      "l0_direct_hits": 0,
+      "l2_to_l0_wakeups": 1,
+      "l1_hot_bypasses": 0,
+      "total_archive_seconds": 14.775744803249836,
+      "total_wakeup_ms": 206.12592436373234
+    }
+  },
+  "2_auto_tiered_hybrid_thin_dir_to_pure_weight": {
+    "promotions_before_hit3": 0,
+    "promotions_after_hit3": 1,
+    "hit1_thin_dir_vault03_exact": true,
+    "hit2_thin_dir_vault08_exact": true,
+    "hit3_promoted_pure_weight_vault12_exact": true,
+    "hit4_steady_pure_weight_vault16_exact": true,
+    "thin_archiver_free_slots_after_promotion": 2,
+    "pure_archiver_stats": {
+      "l1_eviction_archives": 1,
+      "async_bg_archives": 0,
+      "true_q_echo_compiles": 1,
+      "kl_circuit_breaker_trips": 0,
+      "l3_saves": 0,
+      "l3_reloads": 0,
+      "l0_direct_hits": 2,
+      "l2_to_l0_wakeups": 0,
+      "l1_hot_bypasses": 0,
+      "total_archive_seconds": 25.20291980355978,
+      "total_wakeup_ms": 0.0
+    }
+  }
+}

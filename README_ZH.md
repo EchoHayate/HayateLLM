@@ -139,8 +139,9 @@ HayateLLM 是一个用 **PyTorch、C++17 和 Triton** 构建的高性能 LLM 推
 pip install -e .
 
 # 1. 启动前后端分离多进程 OpenAI HTTP/SSE 流式服务（自动开启高水位后台零停顿 L1->L2->L0 驱逐归档）
-# 1. 启动多进程分离 OpenAI 兼容 HTTP/SSE 服务（加 --windowed-pure-weight 开启 v0.4 零目录纯权重 + 0ms 后台异步归档）
+# 1. 启动多进程分离 OpenAI 兼容 HTTP/SSE 服务（--windowed-pure-weight 开启纯权重；--auto-tiered-hybrid 开启薄目录->纯权重按热度自动升档）
 hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 32 --enable-auto-l1-archiver --windowed-pure-weight
+hayate-serve --model Qwen/Qwen3-8B --port 8000 --multiprocess-engine --latent-slots 16 --enable-auto-l1-archiver --auto-tiered-hybrid --l3-cache-dir ./l3_cache
 
 # 2. 运行四合一离线演示（基础生成 | JSON Schema 位掩码 + 投机 | v0.4 按窗口纯权重自动归档 | 薄目录归档）
 python example.py --model Qwen/Qwen3-8B --demo basic

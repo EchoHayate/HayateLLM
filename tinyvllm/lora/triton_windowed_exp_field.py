@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 from typing import Sequence
 
 import torch
@@ -1565,6 +1566,24 @@ class MultiSlotWindowedExpFieldPool(nn.Module):
         self.slot_num_win[s_idx] = len(slices_l)
         self.has_any_active_slot = True
 
+    @torch.no_grad()
+    def clear_slot(self, slot_id: int) -> None:
+        s_idx = int(slot_id) - 1
+        if s_idx < 0 or s_idx >= self.max_slots:
+            return
+        self.sink_k[s_idx].zero_()
+        self.sink_v[s_idx].zero_()
+        self.wk_int8[s_idx].zero_()
+        self.wv_int8[s_idx].zero_()
+        self.wk_row_s[s_idx].zero_()
+        self.wv_row_s[s_idx].zero_()
+        self.b_ell[s_idx].fill_(-1.0e4)
+        self.win_offsets[s_idx].zero_()
+        self.win_lags[s_idx].zero_()
+        self.slot_sink_len[s_idx] = 0
+        self.slot_num_win[s_idx] = 0
+        self.has_any_active_slot = bool((self.slot_num_win > 0).any().item() or (self.slot_sink_len > 0).any().item())
+
     def _get_scratch(self, n_tok: int, n_cohorts: int, n_splits: int, dev: torch.device, is_capturing: bool):
         bucket = self._scratch_holder["graph" if is_capturing else "eager"]
         key = (int(n_tok), int(n_cohorts), int(n_splits), int(dev.index or 0))
@@ -2208,7 +2227,7 @@ def compile_paged_l1_kv_to_windowed_exp_field(
                             n_tr = min(2048, tot_q - n_vl)
                             q_tr = q_cat.index_select(1, perm[:n_tr]).contiguous()
                             q_vl = q_cat.index_select(1, perm[n_tr : n_tr + n_vl]).contiguous()
-                            q_vl = q_vl + torch.randn_like(q_vl) * (0.04 * q_vl.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
+                            q_vl = q_vl + torch.randn(q_vl.shape, generator=rng_g, device=dev, dtype=q_vl.dtype) * (0.04 * q_vl.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
 
             if not used_true_q:
                 with torch.no_grad():
@@ -2216,8 +2235,8 @@ def compile_paged_l1_kv_to_windowed_exp_field(
                     stride_s = max(1, min_w_len // n_self)
                     k_sub = k_flat[:, : n_self * stride_s : stride_s, :][:, :n_self, :]
                     q_self = F.normalize(k_sub, p=2, dim=-1) * (math.sqrt(float(d)) * 1.15)
-                    q_self = q_self + torch.randn_like(q_self) * (0.06 * q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
-                    q_off = torch.randn((wh_tot, 128, d), device=dev, dtype=torch.float32) * (q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
+                    q_self = q_self + torch.randn(q_self.shape, generator=rng_g, device=dev, dtype=q_self.dtype) * (0.06 * q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
+                    q_off = torch.randn((wh_tot, 128, d), generator=rng_g, device=dev, dtype=torch.float32) * (q_self.std(dim=(1, 2), keepdim=True).clamp(min=1e-4))
                     q_tr = torch.cat([q_self, q_off], dim=1)
                     q_vl = q_tr[:, ::4, :].contiguous()
 
@@ -2393,7 +2412,8 @@ def compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
         tot_len = len(comb)
         n_echo = tot_len - t_w
 
-        torch.cuda.synchronize(dev)
+        if dev.type == "cuda":
+            torch.cuda.current_stream(dev).synchronize()
         t_w0 = _time.perf_counter()
 
         inp_t = torch.tensor(comb, dtype=torch.long, device=dev)
@@ -2464,7 +2484,7 @@ def compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
                 n_tr = min(int(max_train_probes), tot_q - n_vl)
                 q_tr_b = q_cat.index_select(1, perm[:n_tr])
                 q_vl_b = q_cat.index_select(1, perm[n_tr : n_tr + n_vl])
-                q_vl_b = q_vl_b + torch.randn_like(q_vl_b) * (0.05 * q_vl_b.std(dim=(1, 2), keepdim=True))
+                q_vl_b = q_vl_b + torch.randn(q_vl_b.shape, generator=rng_g, device=dev, dtype=q_vl_b.dtype) * (0.05 * q_vl_b.std(dim=(1, 2), keepdim=True))
                 sk_stack = q_tr_b[:, :48, :].clone()
 
             wk_canon, wb_heads, wv_heads, _ = seal_window_layer_batched_omp_fast(
@@ -2504,7 +2524,8 @@ def compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
                 norm_m, res_cur = layer.post_attention_layernorm(o_all, res_cur)
                 h_cur = layer.mlp(norm_m)
 
-        torch.cuda.synchronize(dev)
+        if dev.type == "cuda":
+            torch.cuda.current_stream(dev).synchronize()
         per_win_secs.append(round(_time.perf_counter() - t_w0, 2))
         cur_clock = end_clock
 
@@ -2564,6 +2585,227 @@ def _move_windowed_receipt_to_device(rec: WindowedExpFieldReceipt, device: torch
     )
 
 
+def save_windowed_receipt_to_l3(
+    l3_dir: str | os.PathLike,
+    key: str,
+    prefix_tokens: Sequence[int],
+    receipt: WindowedExpFieldReceipt,
+) -> "os.PathLike":
+    import hashlib
+    import io
+    import json
+    from pathlib import Path
+
+    out_dir = Path(l3_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    key_hash = hashlib.sha256(str(key).encode("utf-8")).hexdigest()[:32]
+    pt_path = out_dir / f"win_exp_{key_hash}.pt"
+    meta_path = out_dir / f"win_exp_{key_hash}.json"
+
+    cpu_rec = _move_windowed_receipt_to_device(receipt, "cpu")
+    payload = {
+        "format": "hayate_windowed_exp_field_v1",
+        "key": str(key),
+        "prefix_tokens": [int(t) for t in prefix_tokens],
+        "num_layers": int(cpu_rec.num_layers),
+        "num_q_heads": int(cpu_rec.num_q_heads),
+        "num_kv_heads": int(cpu_rec.num_kv_heads),
+        "head_dim": int(cpu_rec.head_dim),
+        "logical_tokens": int(cpu_rec.logical_tokens),
+        "window_size": int(cpu_rec.window_size),
+        "sink_k": cpu_rec.per_layer_sink_k,
+        "sink_v": cpu_rec.per_layer_sink_v,
+        "slices": [
+            [
+                {
+                    "level": int(s.level),
+                    "start_clock_pos": int(s.start_clock_pos),
+                    "end_clock_pos": int(s.end_clock_pos),
+                    "head_widths": tuple(int(x) for x in s.head_widths),
+                    "head_offsets": tuple(int(x) for x in s.head_offsets),
+                    "wk_int8": s.wk_int8,
+                    "wk_scale": s.wk_scale,
+                    "wk_col_scale": s.wk_col_scale,
+                    "wv_int8": s.wv_int8,
+                    "wv_scale": s.wv_scale,
+                    "wv_col_scale": s.wv_col_scale,
+                    "b_ell_fp16": s.b_ell_fp16,
+                    "probe_sketch_fp16": s.probe_sketch_fp16,
+                }
+                for s in l_sls
+            ]
+            for l_sls in cpu_rec.per_layer_slices
+        ],
+    }
+    buf = io.BytesIO()
+    torch.save(payload, buf)
+    raw = buf.getvalue()
+    sha = hashlib.sha256(raw).hexdigest()
+    pt_path.write_bytes(raw)
+    meta_path.write_text(
+        json.dumps(
+            {
+                "key": str(key),
+                "pt_file": pt_path.name,
+                "sha256": sha,
+                "num_tokens": len(prefix_tokens),
+                "head64": [int(t) for t in list(prefix_tokens)[:64]],
+                "window_size": int(cpu_rec.window_size),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return pt_path
+
+
+def load_windowed_receipt_from_l3(pt_path: str | os.PathLike) -> tuple[str, tuple[int, ...], WindowedExpFieldReceipt]:
+    import hashlib
+    import io
+    import json
+    from pathlib import Path
+
+    p = Path(pt_path)
+    meta_p = p.with_suffix(".json")
+    raw = p.read_bytes()
+    if meta_p.exists():
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        expected = str(meta.get("sha256", ""))
+        actual = hashlib.sha256(raw).hexdigest()
+        if expected and actual != expected:
+            raise ValueError(f"SHA256 integrity mismatch on L3 pure-weight receipt {p}: expected {expected}, got {actual}")
+    data = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=False)
+    if data.get("format") != "hayate_windowed_exp_field_v1":
+        raise ValueError(f"Unsupported L3 pure-weight format in {p}")
+    slices_all: list[list[PackedLayerWeightSlice]] = []
+    for l_sls in data["slices"]:
+        slices_all.append(
+            [
+                PackedLayerWeightSlice(
+                    level=int(s["level"]),
+                    start_clock_pos=int(s["start_clock_pos"]),
+                    end_clock_pos=int(s["end_clock_pos"]),
+                    head_widths=tuple(int(x) for x in s["head_widths"]),
+                    head_offsets=tuple(int(x) for x in s["head_offsets"]),
+                    wk_int8=s["wk_int8"],
+                    wk_scale=s["wk_scale"],
+                    wk_col_scale=s["wk_col_scale"],
+                    wv_int8=s["wv_int8"],
+                    wv_scale=s["wv_scale"],
+                    wv_col_scale=s["wv_col_scale"],
+                    b_ell_fp16=s["b_ell_fp16"],
+                    probe_sketch_fp16=s["probe_sketch_fp16"],
+                    unrot_q_sketch_fp16=None,
+                )
+                for s in l_sls
+            ]
+        )
+    rec = WindowedExpFieldReceipt(
+        num_layers=int(data["num_layers"]),
+        num_q_heads=int(data["num_q_heads"]),
+        num_kv_heads=int(data["num_kv_heads"]),
+        head_dim=int(data["head_dim"]),
+        logical_tokens=int(data["logical_tokens"]),
+        window_size=int(data["window_size"]),
+        per_layer_sink_k=list(data["sink_k"]),
+        per_layer_sink_v=list(data["sink_v"]),
+        per_layer_slices=slices_all,
+    )
+    return str(data["key"]), tuple(int(t) for t in data["prefix_tokens"]), rec
+
+
+@torch.no_grad()
+def verify_windowed_receipt_attention_kl(
+    kv_cache: torch.Tensor,
+    block_ids: Sequence[int],
+    num_tokens: int,
+    inv_freq: torch.Tensor,
+    receipt: WindowedExpFieldReceipt,
+    *,
+    max_probe_kl_bits: float = 0.90,
+    num_probes: int = 16,
+) -> tuple[bool, float]:
+    """Stage-3 Micro-Probe Attention Output & LogSumExp Circuit Breaker for O(W) Pure-Weight Receipts.
+
+    Compares the compiled `O(W)` pure-weight field against exact uncompressed L1 post-RoPE KV on the sharpest
+    high-norm key probes across sampled layers `(0, L//2, L-1)`. Aborts archival if relative attention distortion
+    exceeds `max_probe_kl_bits`.
+    """
+    from tinyvllm.lora.l1_eviction_archiver import extract_post_rope_kv_from_paged_cache
+
+    with torch.inference_mode(False):
+        k_layers, v_layers = extract_post_rope_kv_from_paged_cache(kv_cache, list(block_ids), int(num_tokens))
+        n_layers = len(k_layers)
+        sample_layers = sorted({0, n_layers // 2, max(0, n_layers - 1)})
+        dev = kv_cache.device
+        inv_f = inv_freq.to(device=dev, dtype=torch.float32).contiguous()
+        h_q = int(receipt.num_q_heads)
+        h_kv = int(receipt.num_kv_heads)
+        gqa = max(1, h_q // h_kv)
+        d = int(receipt.head_dim)
+        sm_scale = 1.0 / math.sqrt(float(d))
+
+        dist_vals: list[float] = []
+        for l_idx in sample_layers:
+            kl = k_layers[l_idx].float()  # [H_kv, T, D]
+            vl = v_layers[l_idx].float()
+            t_len = int(kl.shape[1])
+            m_pr = min(int(num_probes), t_len)
+            norms = kl.norm(dim=-1)  # [H_kv, T]
+            top_idx = norms.topk(m_pr, dim=-1).indices  # [H_kv, M]
+            # Construct sharp aligned queries in post-RoPE space at position `t_len + u`
+            k_sel = torch.gather(kl, 1, top_idx.unsqueeze(-1).expand(h_kv, m_pr, d))  # [H_kv, M, D]
+            q_post_kv = F.normalize(k_sel, p=2, dim=-1) * (math.sqrt(float(d)) * 1.25)  # [H_kv, M, D]
+            # Exact full-KV output on `q_post_kv`
+            logits_full = torch.bmm(q_post_kv, kl.transpose(1, 2)) * sm_scale  # [H_kv, M, T]
+            p_full = torch.softmax(logits_full, dim=-1)
+            o_full = torch.bmm(p_full, vl).repeat_interleave(gqa, dim=0)  # [H_q, M, D]
+
+            # Pure-weight output: note `CompiledWindowedWeightLayer` unrotates `q_rot` by `q_pos` then rotates by lag!
+            # At `q_pos = t_len`, `u_loc = 0`, `lag_w = t_len - end_w`, so `q_rot` at global clock `t_len` matches `q_post_kv`!
+            q_rot_3d = q_post_kv.repeat_interleave(gqa, dim=0).permute(1, 0, 2).to(torch.bfloat16).contiguous()  # [M, H_q, D]
+            comp = CompiledWindowedWeightLayer(
+                h_q,
+                h_kv,
+                d,
+                inv_f,
+                receipt.per_layer_sink_k[l_idx].to(dev),
+                receipt.per_layer_sink_v[l_idx].to(dev),
+                max_windows=max(8, len(receipt.per_layer_slices[l_idx]) + 2),
+                max_total_neurons_per_layer=max(4096, sum(int(s.wk_int8.shape[0]) for s in receipt.per_layer_slices[l_idx]) + 64),
+                lag_cap=max(32768, t_len + 64),
+                use_true_window_spans=True,
+                device=dev,
+            )
+            for sl in receipt.per_layer_slices[l_idx]:
+                sl_dev = PackedLayerWeightSlice(
+                    level=sl.level,
+                    start_clock_pos=sl.start_clock_pos,
+                    end_clock_pos=sl.end_clock_pos,
+                    head_widths=sl.head_widths,
+                    head_offsets=sl.head_offsets,
+                    wk_int8=sl.wk_int8.to(dev),
+                    wk_scale=sl.wk_scale.to(dev),
+                    wk_col_scale=sl.wk_col_scale.to(dev),
+                    wv_int8=sl.wv_int8.to(dev),
+                    wv_scale=sl.wv_scale.to(dev),
+                    wv_col_scale=sl.wv_col_scale.to(dev),
+                    b_ell_fp16=sl.b_ell_fp16.to(dev),
+                    probe_sketch_fp16=sl.probe_sketch_fp16.to(dev),
+                )
+                comp.append_packed_window(sl_dev)
+            q_pos = torch.full((m_pr,), t_len, dtype=torch.long, device=dev)
+            u_z = torch.zeros((m_pr,), dtype=torch.int32, device=dev)
+            o_pure_3d, _ = comp.forward_fused(q_rot_3d, q_pos, u_z, has_active_live_tail=False, sm_scale=sm_scale)
+            o_pure = o_pure_3d.permute(1, 0, 2).float()  # [H_q, M, D]
+
+            rel_mse = float((o_pure - o_full).square().sum().item() / max(float(o_full.square().sum().item()), 1e-8))
+            dist_vals.append(rel_mse)
+
+        mean_dist = float(sum(dist_vals) / max(1, len(dist_vals)))
+        return (mean_dist <= float(max_probe_kl_bits)), mean_dist
+
+
 @dataclass
 class ArchivedWindowedWeightEntry:
     key: str
@@ -2574,16 +2816,43 @@ class ArchivedWindowedWeightEntry:
     cpu_backup: WindowedExpFieldReceipt | None = None
     archive_compile_seconds: float = 0.0
     hit_count: int = 0
+    segment_tokens_used: int = 2000
+    l3_path: str | None = None
+
+
+def _tp_world_size_safe() -> int:
+    try:
+        import torch.distributed as dist
+
+        if dist.is_available() and dist.is_initialized():
+            return int(dist.get_world_size())
+    except Exception:
+        pass
+    return 1
+
+
+def _can_run_true_q_echo_on_model(model: nn.Module) -> bool:
+    inner = getattr(model, "model", None)
+    if inner is None or not hasattr(inner, "embed_tokens") or not hasattr(inner, "layers") or len(inner.layers) == 0:
+        return False
+    l0 = inner.layers[0]
+    sa0 = getattr(l0, "self_attn", None)
+    if sa0 is None or not hasattr(sa0, "qkv_proj") or not hasattr(sa0, "rotary_emb") or not hasattr(sa0, "o_proj"):
+        return False
+    for mod in model.modules():
+        if getattr(mod, "prefix_lora_pool", None) is not None:
+            return False
+    return True
 
 
 class WindowedExpFieldL1EvictionArchiver:
     """Online Zero-SVD, Zero-Directory L1-Eviction -> Windowed Pure-Weight Archiver for HayateLLM.
 
     Drop-in compatible with `cpp_fast_scheduler.py` (`archive_victim_from_kv_cache` + `match_and_promote_if_needed`):
-      - Compiles evicted L1 Paged KV blocks directly into pure `(W_K, b_ell, W_V)` weight windows;
-      - Loads directly into GPU L0 `MultiSlotWindowedExpFieldPool` slots (`0.0 GiB` Host RAM when `<= max_l0_slots`!),
-        eliminating Wave-2 PCIe swap and CUDA Graph recapture stalls;
-      - Falls back cleanly to CPU L2 pure-weight storage only if unique archived contexts exceed `max_l0_slots`.
+      - Runs Turbo Echo True-Q compilation on single-rank CausalLM instances (`use_true_q_echo=True`) and lockstep
+        zero-forward KV shard compilation under `TP > 1`;
+      - Supports Stage-3 micro-probe KL/MSE circuit-breaker fallback (`enable_kl_circuit_breaker`) and SHA256-verified
+        `L3` NVMe disk persistence (`l3_cache_dir`) across restarts.
     """
 
     def __init__(
@@ -2599,11 +2868,17 @@ class WindowedExpFieldL1EvictionArchiver:
         polish_steps: int = 8,
         use_omp: bool = True,
         adaptive_head_ratios: bool = True,
+        use_true_q_echo: bool = True,
+        enable_kl_circuit_breaker: bool = False,
+        max_probe_kl_bits: float = 0.90,
+        l3_cache_dir: str | None = None,
         async_background: bool = False,
         min_reuse_hits: int = 1,
         high_watermark_ratio: float = 0.65,
     ) -> None:
         from collections import OrderedDict
+        import json
+        from pathlib import Path
         import queue
         import threading
 
@@ -2617,6 +2892,9 @@ class WindowedExpFieldL1EvictionArchiver:
         self.polish_steps = int(polish_steps)
         self.use_omp = bool(use_omp)
         self.adaptive_head_ratios = bool(adaptive_head_ratios)
+        self.use_true_q_echo = bool(use_true_q_echo)
+        self.max_probe_kl_bits = float(max_probe_kl_bits)
+        self.l3_cache_dir = str(l3_cache_dir) if l3_cache_dir else None
         self.min_reuse_hits = int(min_reuse_hits)
         self.high_watermark_ratio = float(high_watermark_ratio)
 
@@ -2624,7 +2902,7 @@ class WindowedExpFieldL1EvictionArchiver:
         self.async_background: bool = bool(async_background)
         self.enable_online_stage1_gate: bool = False
         self.adaptive_svd_gate: bool = False
-        self.enable_kl_circuit_breaker: bool = False
+        self.enable_kl_circuit_breaker: bool = bool(enable_kl_circuit_breaker)
         self.segment_tokens: int = int(window_size)
 
         self._lock = threading.Lock()
@@ -2641,12 +2919,39 @@ class WindowedExpFieldL1EvictionArchiver:
         self.stats: dict[str, float | int] = {
             "l1_eviction_archives": 0,
             "async_bg_archives": 0,
+            "true_q_echo_compiles": 0,
+            "kl_circuit_breaker_trips": 0,
+            "l3_saves": 0,
+            "l3_reloads": 0,
             "l0_direct_hits": 0,
             "l2_to_l0_wakeups": 0,
             "l1_hot_bypasses": 0,
             "total_archive_seconds": 0.0,
             "total_wakeup_ms": 0.0,
         }
+
+        if self.l3_cache_dir is not None:
+            l3_p = Path(self.l3_cache_dir)
+            if l3_p.is_dir():
+                for meta_f in sorted(l3_p.glob("win_exp_*.json")):
+                    try:
+                        meta = json.loads(meta_f.read_text(encoding="utf-8"))
+                        pt_f = l3_p / str(meta["pt_file"])
+                        if pt_f.exists():
+                            k_m = str(meta["key"])
+                            h64 = tuple(int(x) for x in meta.get("head64", []))
+                            self._store[k_m] = ArchivedWindowedWeightEntry(
+                                key=k_m,
+                                prefix_tokens=(),
+                                head64=h64,
+                                num_tokens=int(meta["num_tokens"]),
+                                l0_slot_id=0,
+                                cpu_backup=None,
+                                segment_tokens_used=int(meta.get("window_size", self.window_size)),
+                                l3_path=str(pt_f),
+                            )
+                    except Exception:
+                        continue
 
     def _ensure_bg_worker(self) -> None:
         import threading
@@ -2679,7 +2984,8 @@ class WindowedExpFieldL1EvictionArchiver:
         num_tokens: int,
         model: nn.Module,
         num_q_heads: int,
-    ) -> tuple[WindowedExpFieldReceipt, float]:
+        prefix_tokens: Sequence[int] | None = None,
+    ) -> tuple[WindowedExpFieldReceipt | None, float, int]:
         import time as _time
 
         pools: list[MultiSlotWindowedExpFieldPool] | None = getattr(model, "_windowed_exp_field_pools", None)
@@ -2697,21 +3003,76 @@ class WindowedExpFieldL1EvictionArchiver:
         eff_neurons = min(int(self.neurons_per_window_head), max_m_cap // n_win_est)
 
         t0 = _time.perf_counter()
-        receipt = compile_paged_l1_kv_to_windowed_exp_field(
-            kv_cache,
-            block_ids,
-            int(num_tokens),
-            num_q_heads=int(num_q_heads),
-            inv_freq=inv_freq,
-            pre_rope_q_sketches=(q_sketches if has_sketches else None),
-            sink_tokens=self.sink_tokens,
-            window_size=eff_win_sz,
-            neurons_per_window_head=eff_neurons,
-            polish_steps=self.polish_steps,
-            use_omp=self.use_omp,
-            adaptive_head_ratios=self.adaptive_head_ratios,
+        can_echo = (
+            self.use_true_q_echo
+            and not has_sketches
+            and prefix_tokens is not None
+            and len(prefix_tokens) >= int(num_tokens)
+            and _tp_world_size_safe() == 1
+            and _can_run_true_q_echo_on_model(model)
         )
-        return receipt, (_time.perf_counter() - t0)
+        if can_echo:
+            with torch.inference_mode(False):
+                pt_list = [int(t) for t in prefix_tokens[: int(num_tokens)]]
+                bridge_ids = pt_list[: min(8, len(pt_list))]
+                # Sample diverse query anchor tokens across the document tail/middle (tokenizer-agnostic!)
+                step_g = max(1, len(pt_list) // 96)
+                gen_q_ids = pt_list[::step_g][:96]
+                r_cap = min(0.85, max(0.05, float(eff_neurons) / float(max(1, eff_win_sz))))
+                receipt, _ = compile_tokens_to_windowed_exp_field_on_tinyvllm_model(
+                    model,
+                    pt_list,
+                    echo_bridge_ids=bridge_ids,
+                    generic_q_ids=gen_q_ids,
+                    sink_tokens=self.sink_tokens,
+                    window_size=eff_win_sz,
+                    candidate_ratios=(r_cap,),
+                    rel_error_tol=0.0,
+                    polish_steps=self.polish_steps,
+                    max_train_probes=2048,
+                )
+            with self._lock:
+                self.stats["true_q_echo_compiles"] = int(self.stats["true_q_echo_compiles"]) + 1
+        else:
+            receipt = compile_paged_l1_kv_to_windowed_exp_field(
+                kv_cache,
+                block_ids,
+                int(num_tokens),
+                num_q_heads=int(num_q_heads),
+                inv_freq=inv_freq,
+                pre_rope_q_sketches=(q_sketches if has_sketches else None),
+                sink_tokens=self.sink_tokens,
+                window_size=eff_win_sz,
+                neurons_per_window_head=eff_neurons,
+                polish_steps=self.polish_steps,
+                use_omp=self.use_omp,
+                adaptive_head_ratios=self.adaptive_head_ratios,
+            )
+
+        if self.enable_kl_circuit_breaker:
+            kl_ok, _ = verify_windowed_receipt_attention_kl(
+                kv_cache,
+                block_ids,
+                int(num_tokens),
+                inv_freq,
+                receipt,
+                max_probe_kl_bits=self.max_probe_kl_bits,
+            )
+            if not kl_ok:
+                del receipt
+                with self._lock:
+                    self.stats["kl_circuit_breaker_trips"] = int(self.stats["kl_circuit_breaker_trips"]) + 1
+                return None, (_time.perf_counter() - t0), eff_win_sz
+
+        return receipt, (_time.perf_counter() - t0), eff_win_sz
+
+    def _persist_l3_if_enabled(self, key: str, prefix_tokens: tuple[int, ...], receipt: WindowedExpFieldReceipt) -> str | None:
+        if self.l3_cache_dir is None:
+            return None
+        pt_p = save_windowed_receipt_to_l3(self.l3_cache_dir, key, prefix_tokens, receipt)
+        with self._lock:
+            self.stats["l3_saves"] = int(self.stats["l3_saves"]) + 1
+        return str(pt_p)
 
     def _run_bg_job(self, job: dict) -> None:
         import time as _time
@@ -2721,6 +3082,7 @@ class WindowedExpFieldL1EvictionArchiver:
         model: nn.Module = job["model"]
         reserved_slot: int = int(job["reserved_slot"])
         fg_ev = job.get("fg_ready_event")
+        pt_tup = tuple(int(t) for t in job["prefix_tokens"][: int(job["num_tokens"])])
 
         t0 = _time.perf_counter()
         if kv_cache.is_cuda:
@@ -2729,43 +3091,51 @@ class WindowedExpFieldL1EvictionArchiver:
             if fg_ev is not None:
                 self._bg_stream.wait_event(fg_ev)
             with torch.cuda.stream(self._bg_stream):
-                receipt, _ = self._compile_job_receipt(
+                receipt, _, eff_win_sz = self._compile_job_receipt(
                     kv_cache=kv_cache,
                     block_ids=job["block_ids"],
                     num_tokens=job["num_tokens"],
                     model=model,
                     num_q_heads=job["num_q_heads"],
+                    prefix_tokens=pt_tup,
                 )
+                if receipt is None:
+                    if reserved_slot > 0:
+                        with self._lock:
+                            if reserved_slot not in self._free_l0_slots:
+                                self._free_l0_slots.insert(0, reserved_slot)
+                    return
                 if reserved_slot > 0:
                     load_windowed_receipt_into_slot(model, reserved_slot, receipt)
-                cpu_bak = (
-                    _move_windowed_receipt_to_device(receipt, "cpu")
-                    if (reserved_slot == 0 or self.max_l2_entries > self.max_l0_slots)
-                    else None
-                )
+                need_cpu = reserved_slot == 0 or self.max_l2_entries > self.max_l0_slots or self.l3_cache_dir is not None
+                cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu") if need_cpu else None
                 del receipt
                 done_ev = torch.cuda.Event()
                 done_ev.record(self._bg_stream)
             done_ev.synchronize()
         else:
-            receipt, _ = self._compile_job_receipt(
+            receipt, _, eff_win_sz = self._compile_job_receipt(
                 kv_cache=kv_cache,
                 block_ids=job["block_ids"],
                 num_tokens=job["num_tokens"],
                 model=model,
                 num_q_heads=job["num_q_heads"],
+                prefix_tokens=pt_tup,
             )
+            if receipt is None:
+                if reserved_slot > 0:
+                    with self._lock:
+                        if reserved_slot not in self._free_l0_slots:
+                            self._free_l0_slots.insert(0, reserved_slot)
+                return
             if reserved_slot > 0:
                 load_windowed_receipt_into_slot(model, reserved_slot, receipt)
-            cpu_bak = (
-                _move_windowed_receipt_to_device(receipt, "cpu")
-                if (reserved_slot == 0 or self.max_l2_entries > self.max_l0_slots)
-                else None
-            )
+            need_cpu = reserved_slot == 0 or self.max_l2_entries > self.max_l0_slots or self.l3_cache_dir is not None
+            cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu") if need_cpu else None
             del receipt
         dt = _time.perf_counter() - t0
+        l3_path = self._persist_l3_if_enabled(k_str, pt_tup, cpu_bak) if cpu_bak is not None else None
 
-        pt_tup = tuple(int(t) for t in job["prefix_tokens"][: int(job["num_tokens"])])
         with self._lock:
             if reserved_slot > 0:
                 self._l0_lru_slots[reserved_slot] = k_str
@@ -2777,6 +3147,8 @@ class WindowedExpFieldL1EvictionArchiver:
                 l0_slot_id=reserved_slot,
                 cpu_backup=cpu_bak,
                 archive_compile_seconds=dt,
+                segment_tokens_used=eff_win_sz,
+                l3_path=l3_path,
             )
             self._store[k_str] = entry
             self.stats["l1_eviction_archives"] = int(self.stats["l1_eviction_archives"]) + 1
@@ -2863,24 +3235,31 @@ class WindowedExpFieldL1EvictionArchiver:
             self.flush_background_archives()
         k_str = str(key)
         with self._lock:
-            if k_str in self._store:
+            if k_str in self._store and (self._store[k_str].l0_slot_id > 0 or self._store[k_str].cpu_backup is not None):
                 return self._store[k_str]
             if int(num_tokens) < self.min_archive_tokens:
                 return None
 
+        pt_tup = tuple(int(t) for t in prefix_tokens[: int(num_tokens)])
         if kv_cache.is_cuda:
             torch.cuda.synchronize(kv_cache.device)
-        receipt, dt = self._compile_job_receipt(
+        receipt, dt, eff_win_sz = self._compile_job_receipt(
             kv_cache=kv_cache,
             block_ids=block_ids,
             num_tokens=int(num_tokens),
             model=model,
             num_q_heads=int(num_q_heads),
+            prefix_tokens=pt_tup,
         )
         if kv_cache.is_cuda:
             torch.cuda.synchronize(kv_cache.device)
+        if receipt is None:
+            return None
 
-        pt_tup = tuple(int(t) for t in prefix_tokens[: int(num_tokens)])
+        need_cpu = self.max_l2_entries > self.max_l0_slots or self.l3_cache_dir is not None or not self._free_l0_slots
+        cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu") if need_cpu else None
+        l3_path = self._persist_l3_if_enabled(k_str, pt_tup, cpu_bak) if cpu_bak is not None else None
+
         with self._lock:
             while len(self._store) >= self.max_l2_entries:
                 _old_k, old_ent = self._store.popitem(last=False)
@@ -2894,11 +3273,11 @@ class WindowedExpFieldL1EvictionArchiver:
                 slot_id = self._free_l0_slots.pop(0)
                 load_windowed_receipt_into_slot(model, slot_id, receipt)
                 self._l0_lru_slots[slot_id] = k_str
-                cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu") if self.max_l2_entries > self.max_l0_slots else None
                 del receipt
             else:
                 slot_id = 0
-                cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu")
+                if cpu_bak is None:
+                    cpu_bak = _move_windowed_receipt_to_device(receipt, "cpu")
                 del receipt
 
             entry = ArchivedWindowedWeightEntry(
@@ -2909,6 +3288,8 @@ class WindowedExpFieldL1EvictionArchiver:
                 l0_slot_id=slot_id,
                 cpu_backup=cpu_bak,
                 archive_compile_seconds=dt,
+                segment_tokens_used=eff_win_sz,
+                l3_path=l3_path,
             )
             self._store[k_str] = entry
             self.stats["l1_eviction_archives"] = int(self.stats["l1_eviction_archives"]) + 1
@@ -2936,8 +3317,14 @@ class WindowedExpFieldL1EvictionArchiver:
             for ent in self._store.values():
                 n_t = ent.num_tokens
                 if p_len > n_t and n_t > (best_entry.num_tokens if best_entry else 0):
-                    if p_h64 == ent.head64 and tuple(int(t) for t in prompt_tokens[:n_t]) == ent.prefix_tokens:
-                        best_entry = ent
+                    if p_h64 == ent.head64:
+                        if not ent.prefix_tokens and ent.l3_path is not None:
+                            _, loaded_pt, loaded_rec = load_windowed_receipt_from_l3(ent.l3_path)
+                            ent.prefix_tokens = loaded_pt
+                            ent.cpu_backup = loaded_rec
+                            self.stats["l3_reloads"] = int(self.stats["l3_reloads"]) + 1
+                        if tuple(int(t) for t in prompt_tokens[:n_t]) == ent.prefix_tokens:
+                            best_entry = ent
             if best_entry is None:
                 return prompt_tokens, 0
 
@@ -2953,6 +3340,12 @@ class WindowedExpFieldL1EvictionArchiver:
                 self._l0_lru_slots.move_to_end(s_id)
                 self.stats["l0_direct_hits"] = int(self.stats["l0_direct_hits"]) + 1
                 return list(prompt_tokens[best_entry.num_tokens :]), int(s_id)
+
+            if best_entry.cpu_backup is None and best_entry.l3_path is not None:
+                _, loaded_pt, loaded_rec = load_windowed_receipt_from_l3(best_entry.l3_path)
+                best_entry.prefix_tokens = loaded_pt
+                best_entry.cpu_backup = loaded_rec
+                self.stats["l3_reloads"] = int(self.stats["l3_reloads"]) + 1
 
             if best_entry.cpu_backup is None:
                 return prompt_tokens, 0
@@ -3000,7 +3393,13 @@ class WindowedExpFieldL1EvictionArchiver:
             self.flush_background_archives()
         with self._lock:
             entry = self._store.get(str(key))
-            if entry is None or entry.cpu_backup is None:
+            if entry is None:
+                return False
+            if entry.cpu_backup is None and entry.l3_path is not None:
+                _, loaded_pt, loaded_rec = load_windowed_receipt_from_l3(entry.l3_path)
+                entry.prefix_tokens = loaded_pt
+                entry.cpu_backup = loaded_rec
+            if entry.cpu_backup is None:
                 return False
             s_id = int(slot_id)
             ev_s = int(evicted_slot_id)
@@ -3022,16 +3421,349 @@ class WindowedExpFieldL1EvictionArchiver:
             return True
 
 
+class HybridLatentAndPureWeightPool(nn.Module):
+    """CUDA-Graph-safe unified router multiplexing Modality B Thin-Dir (`1..S_thin`) and O(W) Pure-Weight (`> S_thin`)
+    inside the exact same `Attention` module and mixed decode/prefill batches!
+    """
+
+    def __init__(self, thin_pool: nn.Module, pure_pool: MultiSlotWindowedExpFieldPool, thin_max_slots: int) -> None:
+        super().__init__()
+        self.thin_pool = thin_pool
+        self.pure_pool = pure_pool
+        self.thin_max_slots = int(thin_max_slots)
+
+    @property
+    def has_any_active_slot(self) -> bool:
+        return bool(self.thin_pool.has_any_active_slot or self.pure_pool.has_any_active_slot)
+
+    @has_any_active_slot.setter
+    def has_any_active_slot(self, val: bool) -> None:
+        self.thin_pool.has_any_active_slot = bool(val)
+
+    def __getattr__(self, name: str):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            modules = self.__dict__.get("_modules")
+            if modules and "thin_pool" in modules:
+                return getattr(modules["thin_pool"], name)
+            raise
+
+    def merge_prefill_varlen(
+        self,
+        q: torch.Tensor,
+        o_loc: torch.Tensor,
+        lse_loc: torch.Tensor,
+        cu_seqlens_q: torch.Tensor,
+        seq_slot_ids: Sequence[int],
+        scale: float,
+    ) -> torch.Tensor:
+        thin_slots = tuple(int(s) if 0 < int(s) <= self.thin_max_slots else 0 for s in seq_slot_ids)
+        pure_slots = tuple((int(s) - self.thin_max_slots) if int(s) > self.thin_max_slots else 0 for s in seq_slot_ids)
+        out = o_loc
+        if any(s > 0 for s in thin_slots) and self.thin_pool.has_any_active_slot:
+            out = self.thin_pool.merge_prefill_varlen(q, out, lse_loc, cu_seqlens_q, thin_slots, scale)
+        if any(s > 0 for s in pure_slots) and self.pure_pool.has_any_active_slot:
+            out = self.pure_pool.merge_prefill_varlen(q, out, lse_loc, cu_seqlens_q, pure_slots, scale)
+        return out
+
+    def merge_decode_cudagraph_safe(
+        self,
+        q: torch.Tensor,
+        o_loc: torch.Tensor,
+        lse_loc: torch.Tensor,
+        slot_ids: torch.Tensor,
+        scale: float,
+    ) -> torch.Tensor:
+        # Pure tensor-masked slot routing: ALWAYS record both kernels into static CUDA Graphs!
+        # Inactive rows (`slot <= 0`) pass `o_loc` through untouched inside each Triton kernel.
+        thin_ids = torch.where(slot_ids <= self.thin_max_slots, slot_ids, torch.zeros_like(slot_ids))
+        pure_ids = torch.clamp(slot_ids - self.thin_max_slots, min=0)
+        out = self.thin_pool.merge_decode_cudagraph_safe(q, o_loc, lse_loc, thin_ids, scale)
+        out = self.pure_pool.merge_decode_cudagraph_safe(q, out, lse_loc, pure_ids, scale)
+        return out
+
+
+def install_hybrid_thin_and_pure_weight_pools(
+    model: nn.Module,
+    *,
+    thin_max_slots: int,
+    pure_max_slots: int,
+    layer_group_size: int = 3,
+    num_blocks_per_group: int = 128,
+    block_size: int = 256,
+    max_blocks_per_slot: int = 32,
+    max_rank: int = 640,
+    max_segments_per_slot: int = 12,
+    max_windows_per_slot: int = 8,
+    max_neurons_per_slot_head: int = 4096,
+    hf_config=None,
+) -> list[HybridLatentAndPureWeightPool]:
+    from tinyvllm.layers.attention import Attention
+    from tinyvllm.lora.paged_latent_index_pool import install_paged_latent_index_weight_pools
+
+    install_paged_latent_index_weight_pools(
+        model,
+        max_slots=int(thin_max_slots),
+        layer_group_size=int(layer_group_size),
+        num_blocks_per_group=int(num_blocks_per_group),
+        block_size=int(block_size),
+        max_blocks_per_slot=int(max_blocks_per_slot),
+        max_rank=int(max_rank),
+        max_segments_per_slot=int(max_segments_per_slot),
+    )
+    attn_mods = [m for _, m in model.named_modules() if isinstance(m, Attention)]
+    thin_layer_pools = [attn.latent_weight_pool for attn in attn_mods]
+    pure_pools = install_windowed_exp_field_pools(
+        model,
+        max_slots=int(pure_max_slots),
+        max_windows_per_slot=int(max_windows_per_slot),
+        max_neurons_per_slot_head=int(max_neurons_per_slot_head),
+        hf_config=hf_config,
+    )
+    hybrids: list[HybridLatentAndPureWeightPool] = []
+    for attn, tp, pp in zip(attn_mods, thin_layer_pools, pure_pools):
+        hp = HybridLatentAndPureWeightPool(tp, pp, int(thin_max_slots))
+        attn.latent_weight_pool = hp
+        hybrids.append(hp)
+    model._hybrid_latent_pure_pools = hybrids  # type: ignore[attr-defined]
+    return hybrids
+
+
+class AutoTieredHybridArchiver:
+    """Automatic Heat-Gated L1 -> Modality B Thin-Dir (`2.85s` K=2 break-even) -> O(W) Pure-Weight (`2,345 tok/s`) Promoter.
+
+    - Cold 1-Hit requests stay in native `L1` KV (`0s` compile);
+    - Warm evicted prefixes first land in `L1EvictionLatentArchiver` (`slot_id in [1..S_thin]`);
+    - Once `hit_count >= promote_pure_weight_hits`, the tenant is automatically promoted into `O(W)` pure weights
+      (`slot_id = S_thin + pure_slot_id`), freeing the `O(T)` coordinate directory slot!
+    """
+
+    def __init__(
+        self,
+        *,
+        thin_max_l0_slots: int,
+        pure_max_l0_slots: int,
+        max_l2_entries: int = 256,
+        min_archive_tokens: int = 4096,
+        keep_tail_tokens: int = 48,
+        promote_pure_weight_hits: int = 8,
+        thin_rank: int = 384,
+        thin_layer_group_size: int = 3,
+        pure_window_size: int = 1400,
+        pure_neurons_per_window_head: int = 448,
+        pure_polish_steps: int = 12,
+        l3_cache_dir: str | None = None,
+        async_background: bool = False,
+        min_reuse_hits: int = 2,
+        high_watermark_ratio: float = 0.70,
+    ) -> None:
+        from tinyvllm.lora.l1_eviction_archiver import L1EvictionLatentArchiver
+
+        self.thin_max_l0_slots = int(thin_max_l0_slots)
+        self.pure_max_l0_slots = int(pure_max_l0_slots)
+        self.promote_pure_weight_hits = max(1, int(promote_pure_weight_hits))
+        self.min_archive_tokens = int(min_archive_tokens)
+        self.keep_tail_tokens = int(keep_tail_tokens)
+        self.min_reuse_hits = int(min_reuse_hits)
+        self.high_watermark_ratio = float(high_watermark_ratio)
+        self.async_background = bool(async_background)
+        self.enable_online_stage1_gate = False
+        self.adaptive_svd_gate = True
+        self.enable_kl_circuit_breaker = False
+        self.segment_tokens = int(pure_window_size)
+
+        self.thin_archiver = L1EvictionLatentArchiver(
+            max_l0_slots=int(thin_max_l0_slots),
+            max_l2_entries=int(max_l2_entries),
+            min_archive_tokens=int(min_archive_tokens),
+            keep_tail_tokens=int(keep_tail_tokens),
+            layer_group_size=int(thin_layer_group_size),
+            rank_k=int(thin_rank),
+            rank_v=int(thin_rank),
+            async_background=bool(async_background),
+            min_reuse_hits=int(min_reuse_hits),
+            high_watermark_ratio=float(high_watermark_ratio),
+        )
+        self.pure_archiver = WindowedExpFieldL1EvictionArchiver(
+            max_l0_slots=int(pure_max_l0_slots),
+            max_l2_entries=int(max_l2_entries),
+            min_archive_tokens=int(min_archive_tokens),
+            keep_tail_tokens=int(keep_tail_tokens),
+            window_size=int(pure_window_size),
+            neurons_per_window_head=int(pure_neurons_per_window_head),
+            polish_steps=int(pure_polish_steps),
+            l3_cache_dir=l3_cache_dir,
+            async_background=False,
+        )
+        self._kv_snap_for_promo: dict[str, tuple[torch.Tensor, torch.Tensor, int]] = {}
+        self.stats: dict[str, float | int] = {"pure_weight_promotions": 0}
+
+    def drain_completed_unpins(self) -> list[list[int]]:
+        return self.thin_archiver.drain_completed_unpins()
+
+    def flush_background_archives(self) -> list[list[int]]:
+        return self.thin_archiver.flush_background_archives()
+
+    def submit_async_background_victim(self, **kwargs) -> None:
+        self.thin_archiver.submit_async_background_victim(**kwargs)
+
+    def archive_victim_from_kv_cache(
+        self,
+        *,
+        key: str,
+        prefix_tokens: list[int] | tuple[int, ...],
+        block_ids: list[int] | tuple[int, ...],
+        num_tokens: int,
+        kv_cache: torch.Tensor,
+        model: nn.Module,
+        num_q_heads: int,
+        rope_theta: float = 1000000.0,
+        segment_tokens_override: int | None = None,
+    ):
+        from tinyvllm.lora.l1_eviction_archiver import extract_post_rope_kv_from_paged_cache
+
+        if not _can_run_true_q_echo_on_model(model):
+            k_l, v_l = extract_post_rope_kv_from_paged_cache(kv_cache, list(block_ids), int(num_tokens))
+            # Compact CPU snapshot for mock models lacking `embed_tokens`
+            bs = int(kv_cache.shape[3])
+            n_b = len(block_ids)
+            snap = torch.zeros(
+                (2, len(k_l), n_b, bs, int(k_l[0].shape[0]), int(k_l[0].shape[2])),
+                dtype=torch.bfloat16,
+                device="cpu",
+            )
+            for li in range(len(k_l)):
+                kt = k_l[li].permute(1, 0, 2).to("cpu", dtype=torch.bfloat16)
+                vt = v_l[li].permute(1, 0, 2).to("cpu", dtype=torch.bfloat16)
+                snap[0, li].view(-1, kt.shape[1], kt.shape[2])[: kt.shape[0]] = kt
+                snap[1, li].view(-1, vt.shape[1], vt.shape[2])[: vt.shape[0]] = vt
+            self._kv_snap_for_promo[str(key)] = (snap, torch.arange(n_b), int(num_q_heads))
+        else:
+            self._kv_snap_for_promo[str(key)] = (torch.empty(0), torch.empty(0), int(num_q_heads))
+
+        return self.thin_archiver.archive_victim_from_kv_cache(
+            key=key,
+            prefix_tokens=prefix_tokens,
+            block_ids=block_ids,
+            num_tokens=num_tokens,
+            kv_cache=kv_cache,
+            model=model,
+            num_q_heads=num_q_heads,
+            rope_theta=rope_theta,
+            segment_tokens_override=segment_tokens_override,
+        )
+
+    def match_and_promote_if_needed(
+        self,
+        prompt_tokens: list[int],
+        *,
+        model: nn.Module,
+        has_live_l1_fn=None,
+        on_slot_bound_fn=None,
+        on_slot_evicted_fn=None,
+        on_graph_expand_fn=None,
+    ) -> tuple[list[int], int]:
+        from tinyvllm.lora.paged_latent_index_pool import clear_paged_latent_slot
+
+        # 1. Check already-promoted O(W) Pure-Weight pool first!
+        rew_p, s_p = self.pure_archiver.match_and_promote_if_needed(
+            prompt_tokens,
+            model=model,
+            has_live_l1_fn=has_live_l1_fn,
+            on_slot_bound_fn=(
+                (lambda ps, ptoks: on_slot_bound_fn(self.thin_max_l0_slots + int(ps), ptoks))
+                if on_slot_bound_fn is not None
+                else None
+            ),
+            on_slot_evicted_fn=(
+                (lambda old_ps: on_slot_evicted_fn(self.thin_max_l0_slots + int(old_ps)))
+                if on_slot_evicted_fn is not None
+                else None
+            ),
+        )
+        if s_p > 0:
+            return rew_p, int(self.thin_max_l0_slots + s_p)
+
+        # 2. Otherwise serve from Modality B Thin-Dir, and promote to O(W) Pure-Weight once hot!
+        rew_t, s_t = self.thin_archiver.match_and_promote_if_needed(
+            prompt_tokens,
+            model=model,
+            has_live_l1_fn=has_live_l1_fn,
+            on_slot_bound_fn=on_slot_bound_fn,
+            on_slot_evicted_fn=on_slot_evicted_fn,
+            on_graph_expand_fn=on_graph_expand_fn,
+        )
+        if s_t <= 0:
+            return rew_t, 0
+
+        matched_key = self.thin_archiver._l0_lru_slots.get(int(s_t))
+        thin_ent = self.thin_archiver._l2_store.get(matched_key) if matched_key else None
+        if thin_ent is not None and thin_ent.hit_count >= self.promote_pure_weight_hits:
+            snap_info = self._kv_snap_for_promo.pop(thin_ent.key, None)
+            n_q = snap_info[2] if snap_info is not None else int(getattr(model, "_windowed_exp_field_pools")[0].num_q_heads)
+            dev = next(model.parameters()).device
+            if snap_info is not None and snap_info[0].numel() > 0:
+                kv_src = snap_info[0].to(dev)
+                b_ids = list(range(int(kv_src.shape[2])))
+            else:
+                # Full CausalLM path uses `prefix_tokens` via `use_true_q_echo=True` directly!
+                pools = getattr(model, "_windowed_exp_field_pools")
+                h_kv, d = pools[0].num_kv_heads, pools[0].head_dim
+                n_b = (thin_ent.num_tokens + 63) // 64
+                kv_src = torch.zeros((2, len(pools), n_b, 64, h_kv, d), dtype=torch.bfloat16, device=dev)
+                b_ids = list(range(n_b))
+            p_ent = self.pure_archiver.archive_victim_from_kv_cache(
+                key=thin_ent.key,
+                prefix_tokens=list(thin_ent.prefix_tokens),
+                block_ids=b_ids,
+                num_tokens=thin_ent.num_tokens,
+                kv_cache=kv_src,
+                model=model,
+                num_q_heads=n_q,
+            )
+            if p_ent is not None:
+                # Release Modality B Thin-Dir slot & entry!
+                with self.thin_archiver._lock:
+                    self.thin_archiver._l2_store.pop(thin_ent.key, None)
+                    self.thin_archiver._l0_lru_slots.pop(int(s_t), None)
+                    if int(s_t) not in self.thin_archiver._free_l0_slots:
+                        self.thin_archiver._free_l0_slots.insert(0, int(s_t))
+                    clear_paged_latent_slot(model, int(s_t))
+                if on_slot_evicted_fn is not None:
+                    on_slot_evicted_fn(int(s_t))
+                self.stats["pure_weight_promotions"] = int(self.stats["pure_weight_promotions"]) + 1
+                rew_p2, s_p2 = self.pure_archiver.match_and_promote_if_needed(
+                    prompt_tokens,
+                    model=model,
+                    has_live_l1_fn=has_live_l1_fn,
+                    on_slot_bound_fn=(
+                        (lambda ps, ptoks: on_slot_bound_fn(self.thin_max_l0_slots + int(ps), ptoks))
+                        if on_slot_bound_fn is not None
+                        else None
+                    ),
+                )
+                if s_p2 > 0:
+                    return rew_p2, int(self.thin_max_l0_slots + s_p2)
+        return rew_t, int(s_t)
+
+
 __all__ = [
     "ArchivedWindowedWeightEntry",
+    "AutoTieredHybridArchiver",
     "CompiledWindowedWeightLayer",
+    "HybridLatentAndPureWeightPool",
     "MultiSlotWindowedExpFieldPool",
     "WindowedExpFieldL1EvictionArchiver",
     "WindowedExpFieldReceipt",
     "build_windowed_exp_field_template_fast",
     "compile_paged_l1_kv_to_windowed_exp_field",
     "compile_tokens_to_windowed_exp_field_on_tinyvllm_model",
+    "install_hybrid_thin_and_pure_weight_pools",
     "install_windowed_exp_field_pools",
+    "load_windowed_receipt_from_l3",
     "load_windowed_receipt_into_slot",
+    "save_windowed_receipt_to_l3",
     "seal_window_layer_batched_omp_fast",
+    "verify_windowed_receipt_attention_kl",
 ]

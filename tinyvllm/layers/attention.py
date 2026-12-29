@@ -86,22 +86,32 @@ def _cpu_or_sdpa_varlen_attn(
             v_seq = v[ks:ke]
             sk = ke - ks
 
+        if lse_out is None and q.is_cuda and (not causal or sq == sk):
+            qb_h = q[qs:qe].permute(1, 0, 2).unsqueeze(0)
+            kb_h = _repeat_kv_heads(k_seq, n_q).permute(1, 0, 2).unsqueeze(0)
+            vb_h = _repeat_kv_heads(v_seq, n_q).permute(1, 0, 2).unsqueeze(0)
+            out[qs:qe] = F.scaled_dot_product_attention(
+                qb_h, kb_h, vb_h, is_causal=causal, scale=scale
+            )[0].permute(1, 0, 2)
+            continue
+
         qb = q[qs:qe].permute(1, 0, 2).float()  # [H_q, sq, D]
-        kb = _repeat_kv_heads(k_seq, n_q).permute(1, 0, 2).float()  # [H_q, sk, D]
+        kb_t = _repeat_kv_heads(k_seq, n_q).permute(1, 2, 0).float()  # [H_q, D, sk]
         vb = _repeat_kv_heads(v_seq, n_q).permute(1, 0, 2).float()  # [H_q, sk, D]
-        scores = torch.bmm(qb, kb.transpose(1, 2)) * scale  # [H_q, sq, sk]
-        if causal:
-            # Bottom-right aligned causal mask: query i in [0..sq) attends up to (sk - sq) + i
-            offset = sk - sq
-            q_idx = torch.arange(sq, device=q.device).unsqueeze(1) + offset
-            k_idx = torch.arange(sk, device=q.device).unsqueeze(0)
-            scores = scores.masked_fill(k_idx > q_idx, float("-inf"))
-        lse_b = torch.logsumexp(scores, dim=-1)  # [H_q, sq]
-        probs = torch.exp(scores - lse_b.unsqueeze(-1))
-        ob = torch.bmm(probs, vb).permute(1, 0, 2).to(dtype=q.dtype)
-        out[qs:qe] = ob
-        if lse_out is not None:
-            lse_out[:, qs:qe] = lse_b
+        offset = sk - sq
+        k_idx = torch.arange(sk, device=q.device).unsqueeze(0) if causal else None
+        q_tile = 256
+        for t0 in range(0, sq, q_tile):
+            t1 = min(sq, t0 + q_tile)
+            scores = torch.bmm(qb[:, t0:t1, :], kb_t) * scale  # [H_q, t1-t0, sk]
+            if causal and k_idx is not None:
+                q_idx = torch.arange(t0, t1, device=q.device).unsqueeze(1) + offset
+                scores = scores.masked_fill(k_idx > q_idx, float("-inf"))
+            lse_b = torch.logsumexp(scores, dim=-1)  # [H_q, t1-t0]
+            probs = torch.exp(scores - lse_b.unsqueeze(-1))
+            out[qs + t0 : qs + t1] = torch.bmm(probs, vb).permute(1, 0, 2).to(dtype=q.dtype)
+            if lse_out is not None:
+                lse_out[:, qs + t0 : qs + t1] = lse_b
 
     if return_attn_probs:
         return out, lse_out, None
@@ -121,6 +131,46 @@ def _cpu_or_sdpa_decode_with_kvcache(
     # q: [B, 1, H_q, D] (or [B, sq, H_q, D])
     bsz, sq, n_q, h_dim = [int(x) for x in q.shape]
     scale = float(softmax_scale if softmax_scale is not None else (h_dim ** -0.5))
+
+    if q.is_cuda and block_table is not None:
+        # 100% CUDA-Graph-safe vectorized paged decode fallback when external `flash_attn` is absent
+        bs_blk = int(k_cache.shape[1])
+        max_blks = int(block_table.shape[1])
+        max_t = max_blks * bs_blk
+        safe_bt = block_table.clamp(min=0).to(torch.long)
+        k_g = k_cache.index_select(0, safe_bt.reshape(-1)).view(bsz, max_t, int(k_cache.shape[2]), h_dim)
+        v_g = v_cache.index_select(0, safe_bt.reshape(-1)).view(bsz, max_t, int(v_cache.shape[2]), h_dim)
+        gqa = max(1, n_q // int(k_cache.shape[2]))
+        if gqa > 1:
+            k_g = k_g.repeat_interleave(gqa, dim=2)
+            v_g = v_g.repeat_interleave(gqa, dim=2)
+        qb_f = q.permute(0, 2, 1, 3).float()  # [B, H_q, sq, D]
+        kb_f = k_g.permute(0, 2, 3, 1).float()  # [B, H_q, D, max_t]
+        vb_f = v_g.permute(0, 2, 1, 3).float()  # [B, H_q, max_t, D]
+        scores = torch.matmul(qb_f, kb_f) * scale
+        t_idx = torch.arange(max_t, device=q.device, dtype=cache_seqlens.dtype).view(1, 1, 1, max_t)
+        blk_valid = (block_table >= 0).unsqueeze(-1).expand(bsz, max_blks, bs_blk).reshape(bsz, 1, 1, max_t)
+        if sq == 1:
+            valid = (t_idx < cache_seqlens.view(bsz, 1, 1, 1)) & blk_valid
+        else:
+            q_off = (
+                cache_seqlens.view(bsz, 1, 1, 1)
+                - sq
+                + torch.arange(sq, device=q.device, dtype=cache_seqlens.dtype).view(1, 1, sq, 1)
+                + 1
+            )
+            valid = (t_idx < q_off) & blk_valid
+        scores = scores.masked_fill(~valid, -1.0e20)
+        has_any = (cache_seqlens > 0).view(bsz, 1, 1)
+        raw_lse = torch.logsumexp(scores, dim=-1)
+        safe_lse = torch.where(has_any, raw_lse, torch.zeros_like(raw_lse))
+        probs = torch.where(valid, torch.exp(scores - safe_lse.unsqueeze(-1)), torch.zeros_like(scores))
+        out = torch.matmul(probs, vb_f).permute(0, 2, 1, 3).to(dtype=q.dtype).contiguous()
+        if return_softmax_lse:
+            lse_ret = torch.where(has_any, raw_lse, torch.full_like(raw_lse, float("-inf")))
+            return out, lse_ret
+        return out
+
     out = torch.empty_like(q)
     lse_out = torch.empty((bsz, n_q, sq), device=q.device, dtype=torch.float32) if return_softmax_lse else None
 

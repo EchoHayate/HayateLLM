@@ -214,6 +214,9 @@ class Config:
     windowed_exp_field_mode: bool = False               # True 时使用零 SVD、零逐词表的按窗口双层指数激活纯权重池
     windowed_exp_field_max_windows: int = 8             # 单槽位最大封存窗口数
     windowed_exp_field_neurons_per_slot_head: int = 4096 # 单槽位每 KV 头最大纯权重神经元数
+    windowed_exp_field_enable_pass1_q_sketch: bool = False # 默认关闭已证伪的 stride-16 第一遍因果 Q 草图（仅消融开启）
+    auto_tiered_hybrid_mode: bool = False               # True 时同实例同时挂载 Modality B 薄目录池与 O(W) 纯权重池，支持按热度自动升档
+    windowed_pure_weight_slots: int = 4                 # auto_tiered_hybrid_mode 下额外挂载的 O(W) 纯权重槽位数
     max_kvcache_blocks: int = 0                         # >0 时显式限制单实例最大 L1 KV 块数（用于单卡多模型实例精确混部配额）
     cpp_fast_scheduler: bool = True                     # 启用 C++17 原生分页调度器 + 锁页 Arena + 多序列 CUDA Graph 重叠步进
     chunked_prefill_size: int = 0                       # >0 时启用在线分块预填充（如 2048），长 Prefill 自动切块并与活跃 Decode 交替步进消除 ITL 卡顿
@@ -1181,7 +1184,11 @@ class Config:
                 raise ValueError(f"{lat_name} must be a positive integer")
         if not isinstance(self.windowed_exp_field_mode, bool):
             raise ValueError("windowed_exp_field_mode must be a boolean")
-        for w_name in ("windowed_exp_field_max_windows", "windowed_exp_field_neurons_per_slot_head"):
+        if not isinstance(self.windowed_exp_field_enable_pass1_q_sketch, bool):
+            raise ValueError("windowed_exp_field_enable_pass1_q_sketch must be a boolean")
+        if not isinstance(self.auto_tiered_hybrid_mode, bool):
+            raise ValueError("auto_tiered_hybrid_mode must be a boolean")
+        for w_name in ("windowed_exp_field_max_windows", "windowed_exp_field_neurons_per_slot_head", "windowed_pure_weight_slots"):
             wv = getattr(self, w_name)
             if isinstance(wv, bool) or not isinstance(wv, int) or wv <= 0:
                 raise ValueError(f"{w_name} must be a positive integer")

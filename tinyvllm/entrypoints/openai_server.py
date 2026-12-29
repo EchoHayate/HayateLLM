@@ -261,8 +261,15 @@ def main() -> None:
     parser.add_argument(
         "--windowed-pure-weight",
         action="store_true",
-        help="Use v0.4 Windowed Exponential Pure-Weight pool & online Piggyback True-Q L1 archiver (zero SVD, zero token directory)",
+        help="Use v0.4 Windowed Exponential Pure-Weight pool & online Turbo Echo True-Q L1 archiver (zero SVD, zero token directory)",
     )
+    parser.add_argument(
+        "--auto-tiered-hybrid",
+        action="store_true",
+        help="Enable unified 2-Hit Thin-Dir SVD -> Hot O(W) Pure-Weight automatic promotion in a single engine instance",
+    )
+    parser.add_argument("--promote-pure-weight-hits", type=int, default=8)
+    parser.add_argument("--l3-cache-dir", default=None, help="Optional NVMe directory for SHA256-verified L3 pure-weight persistence")
     parser.add_argument("--windowed-max-windows", type=int, default=12)
     parser.add_argument("--windowed-neurons-per-slot-head", type=int, default=4608)
     parser.add_argument("--multiprocess-engine", action="store_true")
@@ -282,17 +289,29 @@ def main() -> None:
         latent_dir_num_blocks_per_group=n_pages * max(args.latent_slots, 1) + 16,
         latent_dir_max_blocks_per_slot=n_pages,
         latent_dir_max_rank=384,
-        windowed_exp_field_mode=bool(args.windowed_pure_weight),
+        windowed_exp_field_mode=bool(args.windowed_pure_weight) and not bool(args.auto_tiered_hybrid),
+        auto_tiered_hybrid_mode=bool(args.auto_tiered_hybrid),
         windowed_exp_field_max_windows=int(args.windowed_max_windows),
         windowed_exp_field_neurons_per_slot_head=int(args.windowed_neurons_per_slot_head),
     )
     if args.enable_auto_l1_archiver and args.latent_slots > 0:
-        if args.windowed_pure_weight:
+        if args.auto_tiered_hybrid:
+            arch_kw = dict(
+                async_background=True,
+                high_watermark_ratio=0.70,
+                promote_pure_weight_hits=int(args.promote_pure_weight_hits),
+                l3_cache_dir=args.l3_cache_dir,
+                min_reuse_hits=2,
+            )
+        elif args.windowed_pure_weight:
             arch_kw = dict(
                 async_background=True,
                 high_watermark_ratio=0.70,
                 use_omp=True,
                 adaptive_head_ratios=True,
+                use_true_q_echo=True,
+                enable_kl_circuit_breaker=True,
+                l3_cache_dir=args.l3_cache_dir,
                 min_reuse_hits=2,
             )
         else:
@@ -326,7 +345,9 @@ def main() -> None:
 
     eng = LLMEngine(args.model, **eng_kw)
     if arch_kw is not None:
-        if args.windowed_pure_weight:
+        if args.auto_tiered_hybrid:
+            eng.enable_auto_tiered_hybrid_archiver(**arch_kw)
+        elif args.windowed_pure_weight:
             eng.enable_l1_eviction_windowed_exp_field_archiver(**arch_kw)
         else:
             eng.enable_l1_eviction_latent_archiver(**arch_kw)
